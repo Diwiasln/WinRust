@@ -132,7 +132,7 @@ fn crumb_at(x: i32, y: i32) -> Option<usize> { CRUMBS.with_borrow(|c| c.iter().p
 
 /// Path parts with the folder each one opens: C:\Users\me -> [("C:", C:\), ("Users", C:\Users), ("me", C:\Users\me)].
 fn crumbs_of(dir: &Path) -> Vec<(String, PathBuf)> {
-    if crate::home::is_home(dir) { return vec![(crate::home::title().to_string(), dir.to_path_buf())]; }
+    if crate::home::is_page(dir) { return vec![(crate::home::page_title(dir).to_string(), dir.to_path_buf())]; }
     let mut acc = PathBuf::new();
     dir.components().filter_map(|c| {
         acc.push(c.as_os_str());
@@ -918,6 +918,7 @@ thread_local! {
     static NAVWND: Cell<isize> = const { Cell::new(0) };
     static NAVHOT: Cell<i32> = const { Cell::new(-1) };
     static NAVFOOT: Cell<bool> = const { Cell::new(false) }; // the pointer is over the switch
+    static NAVGEAR: Cell<bool> = const { Cell::new(false) }; // the pointer is over the gear
     static NAVSCROLL: Cell<i32> = const { Cell::new(0) }; // px the pane is scrolled down (many drives, #326)
 }
 
@@ -1143,7 +1144,13 @@ unsafe fn paint_nav(hwnd: HWND) {
     fill(dc, foot, pal().bg, 0);
     fill(dc, rc(sc(12), foot.top, cr.right - sc(12), foot.top + 1), pal().line, 0);
     let on = crate::single_window();
-    let r = rc(sc(8), foot.top + sc(4), cr.right - sc(8), foot.bottom - sc(4));
+    let gear = rc(cr.right - sc(48), foot.top + sc(4), cr.right - sc(8), foot.bottom - sc(4));
+    let in_settings = ST.with(|c| c.try_borrow().is_ok_and(|s| crate::home::is_settings(&s.dir)));
+    let (gh, gp) = (hv(7001, NAVGEAR.get()), press_t(7001));
+    if gh > 0.01 || gp > 0.0 || in_settings { fill(dc, gear, mix(mix(pal().bg, pal().hover, gh.max(if in_settings { 0.8 } else { 0.0 })), pal().accent, 0.3 * gp), sc(10)); }
+    SelectObject(dc, f_glyph);
+    text(dc, "\u{E713}", gear, if in_settings { pal().accent } else { mix(pal().dim, pal().text, gh) }, DT_CENTER);
+    let r = rc(sc(8), foot.top + sc(4), cr.right - sc(52), foot.bottom - sc(4));
     let (th, p) = (hv(7000, NAVFOOT.get()), press_t(7000));
     if th > 0.01 || p > 0.0 { fill(dc, r, mix(mix(pal().bg, pal().hover, th), pal().accent, 0.3 * p), sc(10)); }
     SelectObject(dc, f_glyph);
@@ -1168,24 +1175,35 @@ unsafe fn paint_nav(hwnd: HWND) {
 
 pub unsafe extern "system" fn nav_proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
     let y = ((lp >> 16) & 0xFFFF) as i16 as i32;
-    let on_foot = |y: i32| { let mut cr: RECT = std::mem::zeroed(); GetClientRect(h, &mut cr); y >= cr.bottom - sc(NAV_FOOT) };
+    let x = (lp & 0xFFFF) as i16 as i32;
+    let mut cr0: RECT = std::mem::zeroed();
+    GetClientRect(h, &mut cr0);
+    let on_foot = |y: i32| y >= cr0.bottom - sc(NAV_FOOT);
+    let on_gear = |x: i32, y: i32| on_foot(y) && x >= cr0.right - sc(52);
     match m {
         WM_PAINT => paint_nav(h),
         WM_ERASEBKGND => return 1,
         WM_TIMER if wp == 4 => { InvalidateRect(h, ptr::null(), 0); }
         WM_MOUSEMOVE => {
-            let foot = on_foot(y);
+            let foot = on_foot(y) && !on_gear(x, y);
+            let gear = on_gear(x, y);
+            if NAVGEAR.replace(gear) != gear { InvalidateRect(h, ptr::null(), 0); }
             let k = if foot { -1 } else { nav_hit(y).map_or(-1, |i| i as i32) };
             if NAVFOOT.replace(foot) != foot { InvalidateRect(h, ptr::null(), 0); }
             let mut tme = TRACKMOUSEEVENT { cbSize: size_of::<TRACKMOUSEEVENT>() as u32, dwFlags: TME_LEAVE, hwndTrack: h, dwHoverTime: 0 };
             TrackMouseEvent(&mut tme);
             if NAVHOT.replace(k) != k { InvalidateRect(h, ptr::null(), 0); }
         }
-        WM_MOUSELEAVE => { NAVHOT.set(-1); NAVFOOT.set(false); InvalidateRect(h, ptr::null(), 0); }
+        WM_MOUSELEAVE => { NAVHOT.set(-1); NAVFOOT.set(false); NAVGEAR.set(false); InvalidateRect(h, ptr::null(), 0); }
         // one wheel notch (120) = two rows
         WM_MOUSEWHEEL => nav_scroll(h, -i32::from((wp >> 16) as u16 as i16) * sc(NAV_ROW * 2) / 120),
         WM_RBUTTONUP => {
             if let Some(i) = nav_hit(y).filter(|_| !on_foot(y)) { PostMessageW(GetParent(h), WM_UI, 22, i as isize); }
+        }
+        WM_LBUTTONDOWN if on_gear(x, y) => {
+            PRESS.set((7001, now()));
+            InvalidateRect(h, ptr::null(), 0);
+            PostMessageW(GetParent(h), WM_UI, 42, 0);
         }
         WM_LBUTTONDOWN if on_foot(y) => {
             crate::flip_marker(&crate::separate_marker());
@@ -1206,12 +1224,13 @@ pub unsafe extern "system" fn nav_proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) 
 
 // ---------- the Home page: cards for the user's folders and drives, a list of the files opened lately ----------
 
-struct HItem { sec: u8, title: String, sub: String, path: PathBuf, glyph: &'static str, cap: Option<(u64, u64)>, dir: bool }
+struct HItem { sec: u8, title: String, sub: String, path: PathBuf, glyph: &'static str, cap: Option<(u64, u64)>, dir: bool, opt: Option<(u8, Option<bool>, String)> }
 
 thread_local! {
     static HOMEW: Cell<HWND> = const { Cell::new(std::ptr::null_mut()) };
     static HSCROLL: Cell<i32> = const { Cell::new(0) };
     static HHOT: Cell<i32> = const { Cell::new(-1) };
+    static HMODE: Cell<u8> = const { Cell::new(1) }; // 1 the Home page, 2 the Settings page
     static HITEMS: RefCell<Vec<HItem>> = const { RefCell::new(Vec::new()) };
 }
 
@@ -1220,36 +1239,56 @@ pub unsafe fn home_init(h: HWND) { HOMEW.set(h); }
 /// The path (and whether it is a folder) of card / row `i`, for the window to open.
 pub fn home_path(i: usize) -> Option<(PathBuf, bool)> { HITEMS.with_borrow(|v| v.get(i).map(|x| (x.path.clone(), x.dir))) }
 
-/// Home page on (the list hides) or off.
-pub unsafe fn home_show(on: bool, list: HWND) {
+/// The Home page (mode 1) or the Settings page (mode 2) on, the list hidden; 0: the list again.
+pub unsafe fn home_show(mode: u8, list: HWND) {
     let hw = HOMEW.get();
     if hw.is_null() { return; }
-    if on {
-        let mut v = vec![];
-        let mut head = 0;
-        NAV.with_borrow(|n| {
-            for it in n {
-                if it.path.as_os_str().is_empty() { head += 1; continue; }
-                if crate::home::is_home(&it.path) || crate::is_bin(&it.path) { continue; }
-                let sec = match head { 1 => 0, 2 => 1, _ => continue };
-                let sub = match (sec, it.cap) {
-                    (_, Some((free, total))) => { let gb = |b: u64| b as f64 / 1_073_741_824.0; format!("{:.0} GB free of {:.0} GB", gb(free), gb(total)) }
-                    _ => it.path.parent().map_or(String::new(), |p| p.to_string_lossy().into_owned()),
-                };
-                v.push(HItem { sec, title: it.title.clone(), sub, path: it.path.clone(), glyph: it.glyph, cap: it.cap, dir: true });
-            }
-        });
-        for (p, when) in crate::home::recent(12) {
-            let name = p.file_name().map_or_else(String::new, |n| n.to_string_lossy().into_owned());
-            v.push(HItem { sec: 2, title: name, sub: format!("{}   \u{00B7}   {}", p.parent().map_or(String::new(), |d| d.to_string_lossy().into_owned()), crate::date_text(when)), path: p, glyph: "\u{E8A5}", cap: None, dir: false });
-        }
-        HITEMS.set(v);
+    if mode > 0 {
+        HMODE.set(mode);
+        home_build();
         HSCROLL.set(0);
         HHOT.set(-1);
     }
-    ShowWindow(hw, if on { SW_SHOW } else { SW_HIDE });
-    ShowWindow(list, if on { SW_HIDE } else { SW_SHOW });
-    if on { InvalidateRect(hw, ptr::null(), 0); }
+    ShowWindow(hw, if mode > 0 { SW_SHOW } else { SW_HIDE });
+    ShowWindow(list, if mode > 0 { SW_HIDE } else { SW_SHOW });
+    if mode > 0 { InvalidateRect(hw, ptr::null(), 0); }
+}
+
+/// The Settings page after a click: the rows say what they are now.
+pub unsafe fn home_refresh() {
+    let hw = HOMEW.get();
+    if hw.is_null() { return; }
+    home_build();
+    InvalidateRect(hw, ptr::null(), 0);
+}
+
+fn home_build() {
+    let mut v = vec![];
+    if HMODE.get() == 2 {
+        for o in crate::home::options() {
+            v.push(HItem { sec: 3, title: o.title.to_string(), sub: o.sub.to_string(), path: PathBuf::new(), glyph: "", cap: None, dir: false, opt: Some((o.id, o.on, o.value)) });
+        }
+        HITEMS.set(v);
+        return;
+    }
+    let mut head = 0;
+    NAV.with_borrow(|n| {
+        for it in n {
+            if it.path.as_os_str().is_empty() { head += 1; continue; }
+            if crate::home::is_home(&it.path) || crate::is_bin(&it.path) { continue; }
+            let sec = match head { 1 => 0, 2 => 1, _ => continue };
+            let sub = match (sec, it.cap) {
+                (_, Some((free, total))) => { let gb = |b: u64| b as f64 / 1_073_741_824.0; format!("{:.0} GB free of {:.0} GB", gb(free), gb(total)) }
+                _ => it.path.parent().map_or(String::new(), |p| p.to_string_lossy().into_owned()),
+            };
+            v.push(HItem { sec, title: it.title.clone(), sub, path: it.path.clone(), glyph: it.glyph, cap: it.cap, dir: true, opt: None });
+        }
+    });
+    for (p, when) in crate::home::recent(12) {
+        let name = p.file_name().map_or_else(String::new, |n| n.to_string_lossy().into_owned());
+        v.push(HItem { sec: 2, title: name, sub: format!("{}   \u{00B7}   {}", p.parent().map_or(String::new(), |d| d.to_string_lossy().into_owned()), crate::date_text(when)), path: p, glyph: "\u{E8A5}", cap: None, dir: false, opt: None });
+    }
+    HITEMS.set(v);
 }
 
 const HM: i32 = 32; // side margin
@@ -1261,23 +1300,23 @@ fn home_layout(cw: i32, items: &[HItem]) -> (Vec<RECT>, Vec<(u8, i32)>, i32) {
     let mut rects = vec![RECT { left: 0, top: 0, right: 0, bottom: 0 }; items.len()];
     let mut heads = vec![];
     let mut y = sc(96);
-    for sec in 0..3u8 {
+    for sec in 0..4u8 {
         let idx: Vec<usize> = (0..items.len()).filter(|&i| items[i].sec == sec).collect();
         if idx.is_empty() { continue; }
         heads.push((sec, y));
         y += sc(40);
-        let (minw, hgt) = match sec { 0 => (sc(190), sc(64)), 1 => (sc(260), sc(96)), _ => (avail, sc(48)) };
+        let (minw, hgt) = match sec { 0 => (sc(190), sc(64)), 1 => (sc(260), sc(96)), 3 => (avail.min(sc(820)), sc(64)), _ => (avail, sc(48)) };
         let cols = ((avail + sc(HGAP)) / (minw + sc(HGAP))).max(1);
         let tw = (avail - sc(HGAP) * (cols - 1)) / cols;
         for (k, &i) in idx.iter().enumerate() {
             let (c, r) = (k as i32 % cols, k as i32 / cols);
-            let gap = if sec == 2 { sc(4) } else { sc(HGAP) };
+            let gap = if sec == 2 { sc(4) } else if sec == 3 { sc(8) } else { sc(HGAP) };
             let x = sc(HM) + c * (tw + sc(HGAP));
             let top = y + r * (hgt + gap);
             rects[i] = RECT { left: x, top, right: x + tw, bottom: top + hgt };
         }
         let rows = (idx.len() as i32 + cols - 1) / cols;
-        y += rows * (hgt + if sec == 2 { sc(4) } else { sc(HGAP) }) + sc(18);
+        y += rows * (hgt + if sec == 2 { sc(4) } else if sec == 3 { sc(8) } else { sc(HGAP) }) + sc(18);
     }
     (rects, heads, y + sc(8))
 }
@@ -1310,7 +1349,7 @@ unsafe fn paint_home(hwnd: HWND) {
     let hot = HHOT.get();
     let user = env::var("USERNAME").unwrap_or_default();
     SelectObject(dc, f_title);
-    let hello = if user.is_empty() { crate::home::title().to_string() } else { tf!("Добро пожаловать, {}", "Welcome, {}", ja: "ようこそ、{} さん", pt: "Olá, {}", zh: "欢迎，{}", tr: "Hoş geldin, {}", user) };
+    let hello = if HMODE.get() == 2 { crate::home::settings_title().to_string() } else if user.is_empty() { crate::home::title().to_string() } else { tf!("Добро пожаловать, {}", "Welcome, {}", ja: "ようこそ、{} さん", pt: "Olá, {}", zh: "欢迎，{}", tr: "Hoş geldin, {}", user) };
     text(dc, &hello, rc(sc(HM), sc(30) - scroll, cr.right - sc(HM), sc(78) - scroll), pal().text, DT_LEFT);
     let card = mix(pal().bg, pal().text, 0.05);
     HITEMS.with_borrow(|items| {
@@ -1319,6 +1358,7 @@ unsafe fn paint_home(hwnd: HWND) {
             SelectObject(dc, f_head);
             let name = match sec {
                 0 => t!("Быстрый доступ", "Quick access", ja: "クイック アクセス", pt: "Acesso rápido", zh: "快速访问", tr: "Hızlı erişim"),
+                3 => crate::home::listing_title(),
                 1 => t!("Устройства и диски", "Devices and drives", ja: "デバイスとドライブ", pt: "Dispositivos e unidades", zh: "设备和驱动器", tr: "Aygıtlar ve sürücüler"),
                 _ => t!("Недавние файлы", "Recent files", ja: "最近使ったファイル", pt: "Arquivos recentes", zh: "最近的文件", tr: "Son dosyalar"),
             };
@@ -1330,6 +1370,29 @@ unsafe fn paint_home(hwnd: HWND) {
             r.bottom -= scroll;
             if r.bottom < 0 || r.top > cr.bottom { continue; }
             let (th, p) = (hv(8000 + i as i32, hot == i as i32), press_t(8000 + i as i32));
+            if let Some((_, on, val)) = &it.opt {
+                // a setting: a card with its name and what it does, and a switch (or the value, which a click changes)
+                fill(dc, r, mix(pal().line, pal().accent, 0.8 * th), sc(14));
+                fill(dc, rc(r.left + 1, r.top + 1, r.right - 1, r.bottom - 1), mix(mix(card, pal().hover, th), pal().accent, 0.25 * p), sc(13));
+                SelectObject(dc, f_txt);
+                text(dc, &it.title, rc(r.left + sc(18), r.top + sc(10), r.right - sc(180), r.top + sc(34)), pal().text, DT_LEFT);
+                SelectObject(dc, f_small);
+                text(dc, &it.sub, rc(r.left + sc(18), r.top + sc(34), r.right - sc(180), r.bottom - sc(8)), pal().dim, DT_LEFT);
+                let cy = (r.top + r.bottom) / 2;
+                if let Some(on) = on {
+                    let t = hv(9000 + i as i32 + if *on { 0 } else { 0 }, *on);
+                    let sw = rc(r.right - sc(70), cy - sc(12), r.right - sc(22), cy + sc(12));
+                    fill(dc, sw, mix(mix(card, pal().text, 0.18), pal().accent, t), sc(24));
+                    let kx = sw.left + sc(3) + ((sw.right - sw.left - sc(24)) as f32 * t) as i32;
+                    fill(dc, rc(kx, sw.top + sc(3), kx + sc(18), sw.bottom - sc(3)), mix(pal().dim, 0xFFFFFF, t), sc(18));
+                } else {
+                    SelectObject(dc, f_txt);
+                    let pill = rc(r.right - sc(190), cy - sc(15), r.right - sc(22), cy + sc(15));
+                    fill(dc, pill, mix(card, pal().text, 0.1), sc(12));
+                    text(dc, val, pill, pal().text, DT_CENTER);
+                }
+                continue;
+            }
             if it.sec == 2 {
                 // a recent file: a plain row that lights up
                 if th > 0.01 || p > 0.0 { fill(dc, r, mix(mix(pal().bg, pal().hover, th), pal().accent, 0.3 * p), sc(10)); }
@@ -1409,7 +1472,10 @@ pub unsafe extern "system" fn home_proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM)
             if let Some(i) = home_hit(width(), x, y) {
                 PRESS.set((8000 + i as i32, now()));
                 InvalidateRect(h, ptr::null(), 0);
-                PostMessageW(GetParent(h), WM_UI, 40, i as isize);
+                match HITEMS.with_borrow(|v| v.get(i).and_then(|x| x.opt.as_ref().map(|o| o.0))) {
+                    Some(id) => { PostMessageW(GetParent(h), WM_UI, 41, id as isize); }
+                    None => { PostMessageW(GetParent(h), WM_UI, 40, i as isize); }
+                }
             }
         }
         _ => return DefWindowProcW(h, m, wp, lp),

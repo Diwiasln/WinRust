@@ -90,7 +90,7 @@ fn save_place(h: HWND) {
     let _ = fs::write(sort_file(), format!("{} {}", SORT_COL.load(Relaxed), SORT_ASC.load(Relaxed) as u8));
 }
 /// The file manager's sort order: %APPDATA%\rust-explorer\sort.txt, `column ascending` (columns of sort_rows, 1 = ascending).
-fn sort_file() -> PathBuf { place_file().with_file_name("sort.txt") }
+pub(crate) fn sort_file() -> PathBuf { place_file().with_file_name("sort.txt") }
 fn parse_sort(s: &str) -> Option<(usize, bool)> {
     let (c, a) = s.trim().split_once(' ')?;
     let c: usize = c.parse().ok()?;
@@ -200,9 +200,9 @@ struct State { list: HWND, tab: HWND, edit: HWND, dir: PathBuf, rows: Vec<Row>, 
 thread_local! {
     static ST: RefCell<State> = RefCell::new(State { list: 0 as _, tab: 0 as _, edit: 0 as _, dir: PathBuf::new(), rows: vec![], thumbs: false, himl: 0, tabs: vec![], active: 0, hist: Hist { v: vec![], pos: 0 } });
 }
-static SORT_COL: AtomicUsize = AtomicUsize::new(0); // 0 name, 1 size, 2 modified
-static SORT_ASC: AtomicBool = AtomicBool::new(true);
-static SHOW_HIDDEN: AtomicBool = AtomicBool::new(false); // Ctrl+H
+pub(crate) static SORT_COL: AtomicUsize = AtomicUsize::new(0); // 0 name, 1 size, 2 modified
+pub(crate) static SORT_ASC: AtomicBool = AtomicBool::new(true);
+pub(crate) static SHOW_HIDDEN: AtomicBool = AtomicBool::new(false); // Ctrl+H
 static NAV: AtomicBool = AtomicBool::new(false); // loading from the back / forward trail: do not record it again
 const WM_NAV: u32 = WM_APP + 3; // wp: 1 back, 2 forward, 3 properties, 4 up (sent from the message loop for Alt+key)
 const WM_DESKCHANGED: u32 = WM_APP + 9; // something appeared or vanished on the desktop
@@ -266,17 +266,17 @@ thread_local! {
 }
 
 /// The file is there = the option is on.
-fn flip_marker(k: &Path) {
+pub(crate) fn flip_marker(k: &Path) {
     if k.exists() { let _ = fs::remove_file(k); } else { if let Some(d) = k.parent() { let _ = fs::create_dir_all(d); } let _ = fs::write(k, "1"); }
 }
 /// One window, every folder a tab of it (#313).
-fn separate_marker() -> PathBuf { mixed_marker().with_file_name("separate-windows") }
+pub(crate) fn separate_marker() -> PathBuf { mixed_marker().with_file_name("separate-windows") }
 /// Folders open as tabs of the explorer window that is already open, unless the menu switched that off.
-fn single_window() -> bool { !separate_marker().exists() }
-fn mixed_marker() -> PathBuf { PathBuf::from(env::var_os("APPDATA").unwrap_or_default()).join("rust-explorer").join("folders-mixed") }
-fn group_marker() -> PathBuf { PathBuf::from(env::var_os("APPDATA").unwrap_or_default()).join(r"rust-explorer\group-by-date") }
+pub(crate) fn single_window() -> bool { !separate_marker().exists() }
+pub(crate) fn mixed_marker() -> PathBuf { PathBuf::from(env::var_os("APPDATA").unwrap_or_default()).join("rust-explorer").join("folders-mixed") }
+pub(crate) fn group_marker() -> PathBuf { PathBuf::from(env::var_os("APPDATA").unwrap_or_default()).join(r"rust-explorer\group-by-date") }
 static THUMBS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false); // thumbnail view: no headings
-fn group_on() -> bool { !desk() && !THUMBS.load(Relaxed) && group_marker().exists() }
+pub(crate) fn group_on() -> bool { !desk() && !THUMBS.load(Relaxed) && group_marker().exists() }
 
 /// Takes "now" and the time zone offset once, so bucket() is plain arithmetic while a folder is sorted and painted.
 fn bucket_refresh() {
@@ -718,7 +718,7 @@ unsafe fn bg_menu(h: HWND) {
     let dir = cur_dir();
     match id {
         7 => return set_icons_hidden(!icons_hidden()), // the list is still filled: no reload (#267)
-        16 => { SHOW_HIDDEN.fetch_xor(true, Relaxed); } // the reload below lists them
+        16 => home::set_hidden(!home::hidden_on()), // the reload below lists them
         17 => open_cmd(&dir),
         20..=23 => SORT_COL.store(id as usize - 20, Relaxed), // the reload below sorts again
         30 | 31 => SORT_ASC.store(id == 30, Relaxed),
@@ -774,7 +774,7 @@ fn start_target() -> (PathBuf, Option<String>) {
         if p.is_empty() { p = a.next().unwrap_or_default(); }
     }
     let p = PathBuf::from(p.trim_matches('"'));
-    if p.as_os_str().is_empty() { return (PathBuf::from(home::HOME), None); }
+    if p.as_os_str().is_empty() { return (home::start_page(), None); }
     match (p.is_file(), p.parent()) {
         (true, Some(d)) => (d.to_path_buf(), p.file_name().map(|n| n.to_string_lossy().into_owned())),
         _ => (p, None),
@@ -901,13 +901,14 @@ fn find_row(len: usize, start: usize, typed: &str, name_at: impl Fn(usize) -> Op
 }
 
 fn label(dir: &PathBuf) -> String {
-    if home::is_home(dir) { return home::title().to_string(); }
+    if home::is_page(dir) { return home::page_title(dir).to_string(); }
     dir.file_name().map_or_else(|| dir.to_string_lossy().into_owned(), |n| n.to_string_lossy().into_owned())
 }
 
 /// Rows of `dir`, folders first. Desktop mode merges the public desktop (absolute names) and hides hidden files.
 /// None = `dir` itself is unreadable.
 fn rows_of(dir: &PathBuf) -> Option<Vec<Row>> {
+    if home::is_settings(dir) { return Some(vec![]); }
     if home::is_home(dir) {
         return Some(home::rows().into_iter().map(|(name, dir, size, time, hdr)| Row { name, dir, size, time, icon: -1, thumb: if hdr { -1 } else { -2 }, hdr }).collect());
     }
@@ -946,7 +947,7 @@ fn rows_of(dir: &PathBuf) -> Option<Vec<Row>> {
 /// Never call with ST borrowed: the list sends GETDISPINFO back into the window proc.
 fn load(h: HWND, dir: PathBuf) {
     let Some(rows) = rows_of(&dir) else { return };
-    let shown = if home::is_home(&dir) { home::title().to_string() } else { dir.to_string_lossy().into_owned() };
+    let shown = if home::is_page(&dir) { home::page_title(&dir).to_string() } else { dir.to_string_lossy().into_owned() };
     if !desk() { unsafe { SetWindowTextW(h, w(&shown).as_ptr()) }; }
     let same = ST.with_borrow(|st| st.dir == dir); // a reload keeps the scroll (#281)
     let (list, tab, edit, active, n) = ST.with_borrow_mut(|st| {
@@ -956,7 +957,7 @@ fn load(h: HWND, dir: PathBuf) {
         (st.list, st.tab, st.edit, st.active, st.rows.len())
     });
     unsafe { SetWindowTextW(edit, w(&shown).as_ptr()) };
-    if !desk() { unsafe { ui::home_show(home::is_home(&dir), list) }; }
+    if !desk() { unsafe { ui::home_show(if home::is_home(&dir) { 1 } else if home::is_settings(&dir) { 2 } else { 0 }, list) }; }
     shellwin::navigated(&dir);
     ui::set_search(None); // a folder again: the pill shows its path
     tab_text(tab, active, &label(&dir), false);
@@ -1080,7 +1081,7 @@ fn tree_size(p: &std::path::Path, stale: &dyn Fn() -> bool) -> u64 {
 /// Fills the Size column of the folders in `dir` in the background, one folder at a time; a new listing stops it.
 /// shortcut: walks with read_dir (no MFT, no cache); a drive root is skipped because that walk is the whole disk.
 fn folder_sizes(h: HWND, dir: PathBuf, names: Vec<String>) {
-    if desk() || dir.parent().is_none() || home::is_home(&dir) || names.is_empty() { return; }
+    if desk() || dir.parent().is_none() || home::is_page(&dir) || names.is_empty() { return; }
     let (era, hw) = (GEN.load(Relaxed), h as usize);
     std::thread::spawn(move || {
         let stale = || GEN.load(Relaxed) != era;
@@ -2394,6 +2395,8 @@ unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRESU
                             _ => {}
                         }
                     }
+                    41 => { home::toggle(lp as u8); ui::home_refresh(); } // a row of the Settings page
+                    42 => load(h, PathBuf::from(home::SETTINGS)), // the gear at the bottom of the left pane
                     40 => { if let Some((p, dir)) = ui::home_path(lp as usize) { activate(h, p, dir); } } // a card or row of the Home page
                     20 => { if let Some(p) = ui::nav_path(lp as usize) { if is_bin(&p) { activate(h, p, true); } else { load(h, p); } } } // a folder in the left pane
                     23 => bg_menu(h), // the folder menu: a long list leaves no empty spot to right-click (#320)
@@ -2568,7 +2571,7 @@ unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRESU
                                 rename_new(made);
                                 return 0;
                             }
-                            0x48 if ctrl => { SHOW_HIDDEN.fetch_xor(true, Relaxed); } // Ctrl+H: hidden files
+                            0x48 if ctrl => { home::set_hidden(!home::hidden_on()); } // Ctrl+H: hidden files
                             0x74 => {} // F5: just the reload below
                             0x4D if ctrl => { toggle_view(h); return 0; } // Ctrl+M: details <-> thumbnails
                             0x54 if ctrl => tab_new(),
@@ -2755,6 +2758,7 @@ fn main() {
             let d = CreateWindowExW(WS_EX_TOOLWINDOW, pm.as_ptr(), w("rs-desktop").as_ptr(), WS_POPUP, vx, vy, vw, vh, 0 as _, 0 as _, inst, ptr::null());
             SetWindowPos(d, HWND_BOTTOM, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW);
         } else {
+            home::load_saved();
             if let Some((c, a)) = fs::read_to_string(sort_file()).ok().as_deref().and_then(parse_sort) {
                 SORT_COL.store(c, Relaxed); // the order the last window had (#218)
                 SORT_ASC.store(a, Relaxed);

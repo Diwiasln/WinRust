@@ -114,3 +114,118 @@ fn lnk_target(lnk: &Path) -> Option<PathBuf> {
 pub fn recent(max: usize) -> Vec<(PathBuf, u64)> {
     recent_files(max).into_iter().map(|p| { let t = fs::metadata(&p).map_or(0, |m| m.last_write_time()); (p, t) }).collect()
 }
+
+// ---------- the Settings page: how folders are listed (the same switches as the folder's menu, in one place) ----------
+
+/// The "path" of the Settings page.
+pub const SETTINGS: &str = "::winrust-settings";
+
+pub fn is_settings(p: &Path) -> bool {
+    p.as_os_str() == SETTINGS
+}
+
+/// Home and Settings are pages of their own, not folders.
+pub fn is_page(p: &Path) -> bool {
+    is_home(p) || is_settings(p)
+}
+
+pub fn page_title(p: &Path) -> &'static str {
+    if is_settings(p) { settings_title() } else { title() }
+}
+
+pub fn settings_title() -> &'static str {
+    t!("Настройки", "Settings", ja: "設定", pt: "Configurações", zh: "设置", tr: "Ayarlar")
+}
+
+pub fn listing_title() -> &'static str {
+    t!("Список папок", "Folder listing", ja: "フォルダーの一覧", pt: "Lista de pastas", zh: "文件夹列表", tr: "Klasör listeleme")
+}
+
+/// One row of the page: a switch (`on` is Some) or a value that changes by a click (`value`).
+pub struct Opt {
+    pub id: u8,
+    pub title: &'static str,
+    pub sub: &'static str,
+    pub on: Option<bool>,
+    pub value: String,
+}
+
+fn hidden_marker() -> PathBuf {
+    crate::mixed_marker().with_file_name("show-hidden")
+}
+
+fn start_c_marker() -> PathBuf {
+    crate::mixed_marker().with_file_name("start-in-c")
+}
+
+/// Hidden items shown: remembered between runs (Ctrl+H and the folder's menu flip it too).
+pub fn hidden_on() -> bool {
+    crate::SHOW_HIDDEN.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+pub fn set_hidden(on: bool) {
+    crate::SHOW_HIDDEN.store(on, std::sync::atomic::Ordering::Relaxed);
+    if on != hidden_marker().exists() {
+        crate::flip_marker(&hidden_marker());
+    }
+}
+
+/// At start: the choices made earlier.
+pub fn load_saved() {
+    crate::SHOW_HIDDEN.store(hidden_marker().exists(), std::sync::atomic::Ordering::Relaxed);
+}
+
+/// Where a start without a folder lands.
+pub fn start_page() -> PathBuf {
+    if start_c_marker().exists() { PathBuf::from(r"C:\") } else { PathBuf::from(HOME) }
+}
+
+fn sort_name(c: usize) -> &'static str {
+    [
+        t!("По имени", "Name", ja: "名前", pt: "Nome", zh: "名称", tr: "Ad"),
+        t!("По дате изменения", "Date modified", ja: "更新日時", pt: "Data de modificação", zh: "修改日期", tr: "Değiştirme tarihi"),
+        t!("По типу", "Type", ja: "種類", pt: "Tipo", zh: "类型", tr: "Tür"),
+        t!("По размеру", "Size", ja: "サイズ", pt: "Tamanho", zh: "大小", tr: "Boyut"),
+    ][c.min(3)]
+}
+
+pub fn options() -> Vec<Opt> {
+    use std::sync::atomic::Ordering::Relaxed;
+    let (col, asc) = (crate::SORT_COL.load(Relaxed), crate::SORT_ASC.load(Relaxed));
+    let sw = |id, title, sub, on| Opt { id, title, sub, on: Some(on), value: String::new() };
+    vec![
+        sw(1, t!("Скрытые элементы", "Hidden items", ja: "隠しファイル", pt: "Itens ocultos", zh: "隐藏的项目", tr: "Gizli öğeler"),
+            t!("Показывать скрытые файлы и папки (Ctrl+H)", "Show hidden files and folders (Ctrl+H)", ja: "隠しファイルとフォルダーを表示 (Ctrl+H)", pt: "Mostrar arquivos e pastas ocultos (Ctrl+H)", zh: "显示隐藏的文件和文件夹 (Ctrl+H)", tr: "Gizli dosya ve klasörleri göster (Ctrl+H)"), hidden_on()),
+        sw(2, t!("Папки сверху", "Folders first", ja: "フォルダーを先頭に表示", pt: "Pastas primeiro", zh: "文件夹优先", tr: "Önce klasörler"),
+            t!("Папки идут перед файлами при любой сортировке", "Folders are listed before files, whatever the order", ja: "どの並べ替えでもフォルダーをファイルより前に表示", pt: "As pastas vêm antes dos arquivos em qualquer ordem", zh: "无论怎样排序，文件夹都排在文件之前", tr: "Hangi sırayla olursa olsun klasörler dosyalardan önce gelir"), !crate::mixed_marker().exists()),
+        sw(3, t!("Группировать по дате", "Group by date", ja: "日付でグループ化", pt: "Agrupar por data", zh: "按日期分组", tr: "Tarihe göre grupla"),
+            t!("Заголовки «Сегодня», «Вчера», «Ранее на этой неделе»…", "Headings like Today, Yesterday, Earlier this week\u{2026}", ja: "「今日」「昨日」「今週」などの見出し", pt: "Títulos como Hoje, Ontem, No início desta semana\u{2026}", zh: "显示「今天」「昨天」「本周早些时候」等标题", tr: "Bugün, Dün, Bu hafta erken\u{2026} gibi başlıklar"), crate::group_on()),
+        sw(4, t!("Предпросмотр при наведении", "Preview on hover", ja: "ポイントしてプレビュー", pt: "Pré-visualizar ao passar o mouse", zh: "悬停预览", tr: "Üzerine gelince önizle"),
+            t!("Показывать содержимое файла, когда на него наведён указатель", "Show a file's contents while the pointer rests on it", ja: "ポインターを置いたファイルの内容を表示", pt: "Mostrar o conteúdo do arquivo ao parar o ponteiro sobre ele", zh: "指针停在文件上时显示其内容", tr: "İmleç bir dosyanın üzerinde durunca içeriğini göster"), !crate::preview::off_marker().exists()),
+        sw(5, t!("Все папки в одном окне", "All folders in one window", ja: "すべてのフォルダーを 1 つのウィンドウで", pt: "Todas as pastas em uma janela", zh: "所有文件夹使用同一窗口", tr: "Tüm klasörler tek pencerede"),
+            t!("Новая папка открывается вкладкой в уже открытом окне", "A new folder opens as a tab of the window already open", ja: "新しいフォルダーは開いているウィンドウのタブで開く", pt: "Uma nova pasta abre como aba da janela já aberta", zh: "新文件夹在已打开的窗口中作为标签页打开", tr: "Yeni klasör, açık olan pencerede sekme olarak açılır"), crate::single_window()),
+        sw(6, t!("Начинать с главной страницы", "Start on the Home page", ja: "ホームから開始", pt: "Começar na página inicial", zh: "从主页开始", tr: "Ana sayfa ile başla"),
+            t!("Без выбранной папки открывается Главная, а не диск C:", "Without a folder, open Home instead of drive C:", ja: "フォルダーを指定しないときは C: ではなくホームを開く", pt: "Sem pasta escolhida, abre o Início em vez da unidade C:", zh: "未指定文件夹时打开主页而不是 C: 盘", tr: "Klasör verilmeyince C: yerine Ana sayfa açılır"), !start_c_marker().exists()),
+        Opt { id: 7, title: t!("Сортировка", "Sort by", ja: "並べ替え", pt: "Classificar por", zh: "排序方式", tr: "Sırala"), sub: t!("Нажмите, чтобы сменить столбец", "Click to change the column", ja: "クリックで項目を切り替え", pt: "Clique para mudar a coluna", zh: "点击切换排序列", tr: "Sütunu değiştirmek için tıklayın"), on: None, value: sort_name(col).to_string() },
+        Opt { id: 8, title: t!("Порядок", "Order", ja: "順序", pt: "Ordem", zh: "顺序", tr: "Sıra"), sub: t!("Нажмите, чтобы изменить направление", "Click to flip the direction", ja: "クリックで向きを切り替え", pt: "Clique para inverter a direção", zh: "点击切换方向", tr: "Yönü çevirmek için tıklayın"), on: None, value: if asc { t!("По возрастанию", "Ascending", ja: "昇順", pt: "Crescente", zh: "升序", tr: "Artan") } else { t!("По убыванию", "Descending", ja: "降順", pt: "Decrescente", zh: "降序", tr: "Azalan") }.to_string() },
+    ]
+}
+
+/// A click on row `id`.
+pub fn toggle(id: u8) {
+    use std::sync::atomic::Ordering::Relaxed;
+    match id {
+        1 => set_hidden(!hidden_on()),
+        2 => crate::flip_marker(&crate::mixed_marker()),
+        3 => crate::flip_marker(&crate::group_marker()),
+        4 => crate::flip_marker(&crate::preview::off_marker()),
+        5 => crate::flip_marker(&crate::separate_marker()),
+        6 => crate::flip_marker(&start_c_marker()),
+        7 => crate::SORT_COL.store((crate::SORT_COL.load(Relaxed) + 1) % 4, Relaxed),
+        8 => crate::SORT_ASC.store(!crate::SORT_ASC.load(Relaxed), Relaxed),
+        _ => return,
+    }
+    if id >= 7 {
+        let _ = fs::write(crate::sort_file(), format!("{} {}", crate::SORT_COL.load(Relaxed), crate::SORT_ASC.load(Relaxed) as u8));
+    }
+}
