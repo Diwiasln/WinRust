@@ -4,7 +4,7 @@
 #![allow(unsafe_op_in_unsafe_fn)]
 use super::*;
 use std::{cell::Cell, collections::HashMap, path::Path};
-use windows_sys::Win32::{Graphics::{Dwm::DwmSetWindowAttribute, Gdi::*}, System::{LibraryLoader::{GetProcAddress, LoadLibraryW}, SystemInformation::GetTickCount64}, UI::Input::KeyboardAndMouse::{GetFocus, TRACKMOUSEEVENT, TME_LEAVE, TrackMouseEvent}};
+use windows_sys::Win32::{Graphics::{Dwm::DwmSetWindowAttribute, Gdi::*}, System::{LibraryLoader::{GetProcAddress, LoadLibraryW}, SystemInformation::GetTickCount64}, UI::Input::KeyboardAndMouse::{GetFocus, ReleaseCapture, SetCapture, TRACKMOUSEEVENT, TME_LEAVE, TrackMouseEvent}};
 
 // The colours come from the WinRust style the topbar gear picks (normal, terminal, dock, tiling): the same palette as the bar.
 pub use winrust_common::style::{pal, ui_face};
@@ -34,6 +34,13 @@ const CMD_GLYPHS: [&str; 5] = ["\u{E8C6}", "\u{E8C8}", "\u{E77F}", "\u{E8AC}", "
 const TAB: i32 = 100; // + index
 const CLOSE: i32 = 200; // + index
 const CRUMB: i32 = 400; // + index: a part of the path in the address pill
+
+thread_local! {
+    /// A tab pressed with the left button: (its index, where the press was, whether the pointer has moved far enough to drag).
+    static TABDRAG: Cell<Option<(usize, i32, i32, bool)>> = const { Cell::new(None) };
+}
+/// How far from the tab strip (px, before scaling) the pointer may go while a tab is dragged to reorder; further = tear off.
+const TEAR: i32 = 24;
 
 thread_local! {
     static CRUMBS: RefCell<Vec<(RECT, PathBuf)>> = const { RefCell::new(Vec::new()) }; // where each path part was painted
@@ -702,6 +709,25 @@ pub unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> L
         WM_SIZE => { place_edit(h); InvalidateRect(h, ptr::null(), 0); } // the pill and the tabs re-flow: repaint it all
         WM_TIMER if wp == 4 => { InvalidateRect(h, ptr::null(), 0); }
         WM_MOUSEMOVE => {
+            // a pressed tab follows the pointer along the strip: it takes the place of the tab it is moved over
+            if let Some((i, sx, sy, dragging)) = TABDRAG.get() {
+                if wp & 1 == 0 {
+                    TABDRAG.set(None); // the button was let go somewhere we did not see
+                    ReleaseCapture();
+                } else {
+                    let far = GetSystemMetrics(SM_CXDRAG);
+                    let dragging = dragging || (x - sx).abs() > far || (y - sy).abs() > far;
+                    let mut at = i;
+                    if dragging && y > sc(8 - TEAR) && y < sc(36 + TEAR) {
+                        let l = layout_now();
+                        if let Some(j) = l.tabs.iter().position(|t| x >= t.left && x < t.right + sc(4)).filter(|&j| j != i) {
+                            SendMessageW(GetParent(h), WM_UI, 30, (i | j << 16) as isize);
+                            at = j;
+                        }
+                    }
+                    TABDRAG.set(Some((at, sx, sy, dragging)));
+                }
+            }
             let k = match hit(&layout_now(), x, y) { NONE => crumb_at(x, y).map_or(NONE, |i| CRUMB + i as i32), k => k };
             let mut tme = TRACKMOUSEEVENT { cbSize: size_of::<TRACKMOUSEEVENT>() as u32, dwFlags: TME_LEAVE, hwndTrack: h, dwHoverTime: 0 };
             TrackMouseEvent(&mut tme);
@@ -734,8 +760,22 @@ pub unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> L
                 k if k >= CLOSE => (2, (k - CLOSE) as isize),
                 k => (if m == WM_MBUTTONDOWN { 2 } else { 1 }, (k - TAB) as isize), // middle click on a tab closes it
             };
+            if m == WM_LBUTTONDOWN && (TAB..CLOSE).contains(&k) {
+                TABDRAG.set(Some(((k - TAB) as usize, x, y, false)));
+                SetCapture(h);
+            }
             PostMessageW(GetParent(h), WM_UI, act, idx);
         }
+        WM_LBUTTONUP => {
+            // let go far from the strip: the tab leaves for a window of its own (or another window's tabs)
+            if let Some((i, _, _, dragging)) = TABDRAG.take() {
+                ReleaseCapture();
+                if dragging && (y <= sc(8 - TEAR) || y >= sc(36 + TEAR)) {
+                    PostMessageW(GetParent(h), WM_UI, 31, i as isize);
+                }
+            }
+        }
+        WM_CAPTURECHANGED => TABDRAG.set(None),
         WM_COMMAND if (wp >> 16) == 0x0100 || (wp >> 16) == 0x0200 => {
             // edit got / lost focus: shown only while typing (the path parts otherwise), outline colour
             ShowWindow(lp as HWND, if (wp >> 16) == 0x0100 { SW_SHOW } else { SW_HIDE });

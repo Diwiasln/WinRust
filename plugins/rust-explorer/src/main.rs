@@ -785,13 +785,17 @@ fn parse_tab(s: &str) -> Option<(PathBuf, Option<String>)> {
 
 /// Hands this start's folder to the open window as a new tab; false = there is none, or it does not answer.
 fn give_to_open_window() -> bool {
-    use windows_sys::Win32::System::DataExchange::COPYDATASTRUCT;
     let (dir, name) = start_target();
-    let dir = if sh::is_portable(&dir) { dir } else { std::path::absolute(&dir).unwrap_or(dir) };
+    let open = unsafe { FindWindowW(w("RustExplorer").as_ptr(), ptr::null()) };
+    !open.is_null() && send_tab(open, &dir, name.as_deref())
+}
+
+/// Sends folder `dir` (and a file to select in it) to the rust-explorer window `open`, which opens it as a tab.
+fn send_tab(open: HWND, dir: &Path, name: Option<&str>) -> bool {
+    use windows_sys::Win32::System::DataExchange::COPYDATASTRUCT;
+    let dir = if sh::is_portable(&dir.to_path_buf()) { dir.to_path_buf() } else { std::path::absolute(dir).unwrap_or(dir.to_path_buf()) };
     let text = w(&format!("{}\0{}", dir.display(), name.unwrap_or_default()));
     unsafe {
-        let open = FindWindowW(w("RustExplorer").as_ptr(), ptr::null());
-        if open.is_null() { return false; }
         let mut pid = 0;
         GetWindowThreadProcessId(open, &mut pid);
         AllowSetForegroundWindow(pid);
@@ -1106,6 +1110,30 @@ fn col(list: HWND, i: i32, text: &str, width: i32, right: bool) {
 fn tab_new() {
     let tab = ST.with_borrow_mut(|st| { st.tabs.push(st.dir.clone()); st.active = st.tabs.len() - 1; st.tab });
     tab_text(tab, 0, "", true);
+}
+
+/// A tab dragged out of the strip: it becomes a tab of the explorer window under the pointer, or a window of its own there.
+/// Dropped on this window again it stays where it is. The last tab of a window cannot leave.
+fn tab_detach(h: HWND, i: usize) {
+    let Some(dir) = ST.with_borrow(|st| if st.tabs.len() > 1 { st.tabs.get(i).cloned() } else { None }) else { return };
+    unsafe {
+        let mut pt = POINT { x: 0, y: 0 };
+        GetCursorPos(&mut pt);
+        let root = GetAncestor(WindowFromPoint(pt), GA_ROOT);
+        if root == h { return; }
+        let mut cls = [0u16; 32];
+        let n = GetClassNameW(root, cls.as_mut_ptr(), 32).max(0) as usize;
+        let ok = if !root.is_null() && String::from_utf16_lossy(&cls[..n]) == "RustExplorer" {
+            let mut pid = 0;
+            GetWindowThreadProcessId(root, &mut pid);
+            AllowSetForegroundWindow(pid);
+            send_tab(root, &dir, None)
+        } else {
+            AllowSetForegroundWindow(u32::MAX); // the new window must come to the front
+            env::current_exe().ok().is_some_and(|exe| std::process::Command::new(exe).arg(&dir).arg("--new-window").arg(format!("--at={},{}", pt.x, pt.y)).spawn().is_ok())
+        };
+        if ok { tab_close_at(h, i); }
+    }
 }
 
 /// Opens `dir` in a new tab, staying on the current one (middle click on a folder row).
@@ -2321,6 +2349,20 @@ unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRESU
                     1 => { let n = ST.with_borrow(|st| st.tabs.len()); if (lp as usize) < n { tab_select(h, lp as usize); } }
                     2 => tab_close_at(h, lp as usize),
                     3 => tab_new(),
+                    30 => {
+                        // a tab dragged along the strip: from -> to (the dragged one stays the active one)
+                        let (a, b) = (lp as usize & 0xFFFF, lp as usize >> 16);
+                        let tab = ST.with_borrow_mut(|st| {
+                            if a < st.tabs.len() && b < st.tabs.len() {
+                                let t = st.tabs.remove(a);
+                                st.tabs.insert(b, t);
+                                st.active = if st.active == a { b } else if a < st.active && st.active <= b { st.active - 1 } else if b <= st.active && st.active < a { st.active + 1 } else { st.active };
+                            }
+                            st.tab
+                        });
+                        tab_text(tab, 0, "", false);
+                    }
+                    31 => tab_detach(h, lp as usize),
                     4 => nav(h, true),
                     5 => nav(h, false),
                     6 => { if let Some(p) = cur_dir().parent() { load(h, p.to_path_buf()) } }
@@ -2667,7 +2709,8 @@ fn main() {
         }
         return;
     }
-    if !bin && env::args().nth(1).as_deref() != Some("--desktop") && single_marker().exists() && give_to_open_window() { return; }
+    let new_window = env::args().any(|a| a == "--new-window"); // a tab torn off another window: never handed to an open one
+    if !bin && !new_window && env::args().nth(1).as_deref() != Some("--desktop") && single_marker().exists() && give_to_open_window() { return; }
     sh::init();
     unsafe {
         SetProcessDPIAware(); // sharp text at any scaling; every size below goes through ui::sc
@@ -2704,6 +2747,14 @@ fn main() {
             }
             // where it was last closed, maximized again if it was (#71); a first start gets the default size
             let win = CreateWindowExW(0, cls.as_ptr(), ptr::null(), WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN, CW_USEDEFAULT, CW_USEDEFAULT, ui::sc(1000), ui::sc(660), 0 as _, 0 as _, inst, ptr::null());
+            let at = env::args().find_map(|a| a.strip_prefix("--at=").and_then(|s| s.split_once(',').and_then(|(x, y)| Some((x.parse::<i32>().ok()?, y.parse::<i32>().ok()?)))));
+            if let Some((ax, ay)) = at {
+                // torn off a tab: a normal window with the last size, its title bar under the pointer
+                let (ww, wh) = saved_place().map_or((ui::sc(1000), ui::sc(660)), |(_, r)| (r.right - r.left, r.bottom - r.top));
+                SetWindowPos(win, 0 as _, ax - ww / 3, ay - ui::sc(18), ww, wh, SWP_NOZORDER);
+                ShowWindow(win, SW_SHOWNORMAL);
+                SetForegroundWindow(win);
+            } else {
             match saved_place() {
                 // the same API that saved it: rcNormalPosition is in work-area coordinates, which CreateWindow does not use
                 Some((max, r)) => {
@@ -2714,6 +2765,7 @@ fn main() {
                     SetWindowPlacement(win, &wp);
                 }
                 None => { ShowWindow(win, SW_SHOWNORMAL); }
+            }
             }
         }
         let mut msg = std::mem::zeroed();
