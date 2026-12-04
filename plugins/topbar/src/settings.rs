@@ -235,6 +235,7 @@ pub(crate) unsafe fn windows_page() {
         fly::MItem::new(t!("Панель на каждом мониторе", "A bar on every monitor", ja: "すべてのモニターにバー", pt: "Uma barra em cada monitor", zh: "每个显示器都有任务栏")).on(second::enabled()),
         fly::MItem::new(t!("Alt+Tab показывает окна только своего монитора", "Alt+Tab shows only the windows of its monitor", ja: "Alt+Tab はそのモニターのウィンドウだけを表示", pt: "Alt+Tab mostra só as janelas do próprio monitor", zh: "Alt+Tab 只显示本显示器上的窗口")).on(st::alttab_per_monitor()),
         fly::MItem::new(t!("Крупные карточки Alt+Tab", "Large Alt+Tab cards", ja: "Alt+Tab のカードを大きく", pt: "Cartões grandes no Alt+Tab", zh: "Alt+Tab 大卡片")).on(crate::opt(Opt::BigAltTab) != 0),
+        fly::MItem::new(t!("Каждая панель показывает окна своего монитора", "Each bar shows only the windows of its monitor", ja: "各バーに自分のモニターのウィンドウだけを表示", pt: "Cada barra mostra só as janelas do próprio monitor", zh: "每个任务栏只显示本显示器上的窗口")).on(crate::opt(Opt::PerMonitor) != 0),
         fly::MItem::head(t!("Уведомления", "Notifications", ja: "通知", pt: "Notificações", zh: "通知")),
         fly::MItem::new(t!("Всплывают у часов (без Проводника)", "Pop up by the clock (without Explorer)", ja: "時計のそばに表示 (エクスプローラーなし)", pt: "Aparecem perto do relógio (sem o Explorer)", zh: "在时钟旁弹出（无资源管理器时）")).on(crate::opt(Opt::NoToasts) == 0),
     ];
@@ -248,7 +249,12 @@ pub(crate) unsafe fn windows_page() {
             }
             6 => st::set_alttab_per_monitor(!st::alttab_per_monitor()),
             7 => toggle(Opt::BigAltTab),
-            9 => toggle(Opt::NoToasts),
+            8 => {
+                toggle(Opt::PerMonitor);
+                crate::refresh_windows();
+                relook(true);
+            }
+            10 => toggle(Opt::NoToasts),
             _ => return style_menu(),
         }
         windows_page();
@@ -257,7 +263,15 @@ pub(crate) unsafe fn windows_page() {
 
 /// Bar transparency from the colours page (the window is layered; 100 % = opaque).
 pub(crate) unsafe fn apply_opacity(hwnd: HWND) {
-    SetLayeredWindowAttributes(hwnd, 0, (255 * i18n::style::bar_opacity() as u32 / 100) as u8, LWA_ALPHA);
+    // with the blur the see-through part is made per pixel (glass.rs) and only the main bar does that; the bars on the
+    // other monitors keep the plain window opacity
+    let main = hwnd == BAR.load(Relaxed) as HWND;
+    let blur = main && glass::blur_on();
+    let a = if blur { 255 } else { (255 * i18n::style::bar_opacity() as u32 / 100) as u8 };
+    SetLayeredWindowAttributes(hwnd, 0, a, LWA_ALPHA);
+    if main {
+        glass::set_accent(hwnd, blur);
+    }
 }
 
 /// The user's own look: every colour of the bar and the WinRust windows, and the bar's transparency. Each colour opens
@@ -281,6 +295,7 @@ pub(crate) unsafe fn colors_page() {
     items.extend(colors.iter().enumerate().map(|(i, n)| fly::MItem::new(*n).swatch(now[i]).on(cur[i] != u32::MAX)));
     items.push(fly::MItem::head(t!("Непрозрачность панели", "Bar opacity", ja: "バーの不透明度", pt: "Opacidade da barra", zh: "任务栏不透明度")));
     items.extend(PCT.iter().map(|&v| fly::MItem::new(if v == 100 { t!("100 %, без прозрачности", "100 %, solid", ja: "100 %、不透明", pt: "100 %, sólida", zh: "100 %，不透明").to_string() } else { format!("{v} %") }).on(i18n::style::bar_opacity() == v)));
+    items.push(fly::MItem::new(t!("Размытие под панелью", "Blur behind the bar", ja: "バーの背後をぼかす", pt: "Desfoque atrás da barra", zh: "任务栏背后模糊")).on(i18n::style::bar_blur()).sep());
     items.push(fly::MItem::new(t!("Вернуть цвета темы", "Back to the theme's colors", ja: "テーマの色に戻す", pt: "Voltar às cores do tema", zh: "恢复主题颜色")).danger().sep());
     let (c0, o0) = (2, 3 + colors.len()); // first colour row, first opacity row
     gear_page("\u{E790}", t!("Цвета и прозрачность", "Colors and transparency", ja: "色と透明度", pt: "Cores e transparência", zh: "颜色与透明度"), t!("Поверх выбранной темы", "On top of the chosen theme", ja: "選択したテーマの上に適用", pt: "Sobre o tema escolhido", zh: "在所选主题之上"), items, move |i| {
@@ -301,6 +316,12 @@ pub(crate) unsafe fn colors_page() {
             }
         } else if let Some(&v) = i.checked_sub(o0).and_then(|k| PCT.get(k)) {
             i18n::style::set_bar_opacity(v);
+        } else if i == o0 + PCT.len() {
+            let on = !i18n::style::bar_blur();
+            i18n::style::set_bar_blur(on);
+            if on && i18n::style::bar_opacity() == 100 {
+                i18n::style::set_bar_opacity(85); // a solid bar shows no blur at all
+            }
         } else {
             i18n::style::reset_custom();
         }

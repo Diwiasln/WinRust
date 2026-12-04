@@ -410,6 +410,31 @@ pub fn bar_opacity() -> u8 {
     OPACITY.load(Relaxed)
 }
 
+fn blur_file() -> Option<PathBuf> {
+    std::env::var_os("ProgramData").map(|p| PathBuf::from(p).join("WinRust").join("bar-blur.txt"))
+}
+
+static BLUR: AtomicU8 = AtomicU8::new(0);
+static BLUR_AT: AtomicU64 = AtomicU64::new(0);
+
+/// Windows' own blur behind a see-through bar (off unless switched on). Re-read once a second.
+pub fn bar_blur() -> bool {
+    if now_ms().saturating_sub(BLUR_AT.load(Relaxed)) > 1000 {
+        BLUR.store(blur_file().is_some_and(|f| f.exists()) as u8, Relaxed);
+        BLUR_AT.store(now_ms(), Relaxed);
+    }
+    BLUR.load(Relaxed) != 0
+}
+
+pub fn set_bar_blur(on: bool) {
+    BLUR.store(on as u8, Relaxed);
+    BLUR_AT.store(now_ms(), Relaxed);
+    if let Some(f) = blur_file() {
+        let _ = std::fs::create_dir_all(f.parent().unwrap());
+        let _ = if on { std::fs::write(f, "1") } else { std::fs::remove_file(f) };
+    }
+}
+
 pub fn set_bar_opacity(v: u8) {
     let v = v.clamp(30, 100);
     OPACITY.store(v, Relaxed);
@@ -478,6 +503,7 @@ pub fn reset_all() {
     set_align_left(false);
     set_start_left(false);
     set_alttab_per_monitor(false);
+    set_bar_blur(false);
     Theme { name: String::new(), style: Style::Normal, colors: [u32::MAX; 7], opacity: 100 }.apply();
 }
 

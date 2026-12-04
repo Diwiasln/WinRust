@@ -146,8 +146,22 @@ fn clock_w() -> i32 {
     sc(96)
 }
 
-unsafe fn geometry(width: i32) -> (i32, i32, i32) {
-    let n = BTNS.with_borrow(|b| b.len()) as i32;
+/// The buttons this bar shows: everything on the primary bar's list, or with "each bar shows its own monitor's windows" only
+/// what is on this monitor.
+unsafe fn view(hwnd: HWND) -> Vec<Btn> {
+    let mon = BARS.with_borrow(|b| b.iter().find(|b| b.0 == hwnd).map(|b| b.1));
+    match mon {
+        Some(m) if opt(Opt::PerMonitor) != 0 => {
+            let at = POINT { x: (m[0] + m[2]) / 2, y: (m[1] + m[3]) / 2 };
+            let mon = windows_sys::Win32::Graphics::Gdi::MonitorFromPoint(at, 2); // MONITOR_DEFAULTTONEAREST
+            ALL_BTNS.with_borrow(|a| on_monitor(a, mon))
+        }
+        _ => BTNS.with_borrow(|b| b.clone()),
+    }
+}
+
+unsafe fn geometry(hwnd: HWND, width: i32) -> (i32, i32, i32) {
+    let n = view(hwnd).len() as i32;
     let (x0, bw) = row(width, n, sc(4), sc(44), clock_w(), i18n::style::align_left());
     (x0, bw, n)
 }
@@ -159,9 +173,30 @@ unsafe fn hit(w: HWND, x: i32) -> i32 {
     if x >= r.right - clock_w() {
         return CLOCK;
     }
-    let (x0, bw, n) = geometry(r.right);
+    let (x0, bw, n) = geometry(w, r.right);
     let (d, step) = (x - x0, bw + sc(4));
     if d < 0 || d % step >= bw || d / step >= n { NONE } else { d / step }
+}
+
+thread_local! {
+    static SEC_BUF: Cell<(HDC, HBITMAP, i32, i32)> = const { Cell::new((null_mut(), null_mut(), 0, 0)) };
+}
+
+unsafe fn sec_buf(wdc: HDC, w: i32, h: i32) -> HDC {
+    let (mut dc, mut bmp, bw, bh) = SEC_BUF.get();
+    if !dc.is_null() && bw == w && bh == h {
+        return dc;
+    }
+    if dc.is_null() {
+        dc = CreateCompatibleDC(wdc);
+    }
+    if !bmp.is_null() {
+        DeleteObject(bmp);
+    }
+    bmp = CreateCompatibleBitmap(wdc, w, h);
+    SelectObject(dc, bmp);
+    SEC_BUF.set((dc, bmp, w, h));
+    dc
 }
 
 unsafe fn paint(hwnd: HWND) {
@@ -169,8 +204,7 @@ unsafe fn paint(hwnd: HWND) {
     let wdc = BeginPaint(hwnd, &mut ps);
     let mut cr: RECT = zeroed();
     GetClientRect(hwnd, &mut cr);
-    let (dc, bmp) = (CreateCompatibleDC(wdc), CreateCompatibleBitmap(wdc, cr.right, cr.bottom));
-    let old = SelectObject(dc, bmp);
+    let dc = sec_buf(wdc, cr.right, cr.bottom);
     SetBkMode(dc, TRANSPARENT as i32);
     let [f_txt, f_small, _, f_bold] = bar_fonts();
     let of = SelectObject(dc, f_txt);
@@ -182,8 +216,10 @@ unsafe fn paint(hwnd: HWND) {
     let mid = (top + bot) / 2;
     let hot = if HOT.get().0 == hwnd { HOT.get().1 } else { NONE };
     let fg = GetForegroundWindow();
-    let (x0, bw, _) = geometry(cr.right);
-    BTNS.with_borrow(|btns| {
+    let (x0, bw, _) = geometry(hwnd, cr.right);
+    let view = view(hwnd);
+    {
+        let btns = &view;
         for (i, b) in btns.iter().enumerate() {
             let x = x0 + i as i32 * (bw + sc(4));
             let r = RECT { left: x, top, right: x + bw, bottom: bot };
@@ -218,7 +254,7 @@ unsafe fn paint(hwnd: HWND) {
                 fill(dc, RECT { left: x + (bw - pw) / 2, top: bot - sc(4), right: x + (bw + pw) / 2, bottom: bot - sc(1) }, if act || att { pal().accent } else { pal().dim }, sc(3));
             }
         }
-    });
+    }
 
     let cb = RECT { left: cr.right - clock_w(), top, right: cr.right - sc(6), bottom: bot };
     if hot == CLOCK {
@@ -232,9 +268,6 @@ unsafe fn paint(hwnd: HWND) {
 
     BitBlt(wdc, 0, 0, cr.right, cr.bottom, dc, 0, 0, SRCCOPY);
     SelectObject(dc, of);
-    SelectObject(dc, old);
-    DeleteObject(bmp);
-    DeleteDC(dc);
     EndPaint(hwnd, &ps);
 }
 
@@ -251,7 +284,34 @@ unsafe fn press_button(hwnd: HWND, i: i32, msg: u32) {
         CLOCK if msg == WM_LBUTTONDOWN => panel(hwnd, fly::Kind::Cal),
         0 if msg == WM_LBUTTONDOWN => panel(hwnd, fly::Kind::Start),
         1.. => {
-            let wins = BTNS.with_borrow(|b| b.get(i as usize).map(|b| b.wins.clone())).unwrap_or_default();
+            let b = view(hwnd).get(i as usize).cloned();
+            let wins = b.as_ref().map(|b| b.wins.clone()).unwrap_or_default();
+            if opt(Opt::PerMonitor) != 0 {
+                // this bar's own list: the button's index is not the primary bar's
+                let fg = GetForegroundWindow();
+                match (msg, wins.first()) {
+                    (WM_LBUTTONDOWN, None) => {
+                        if let Some(l) = b.and_then(|b| b.pin).and_then(|p| PINS.with_borrow(|p2| p2.get(p).map(|x| x.lnk.clone()))) {
+                            open(&l);
+                        }
+                    }
+                    (WM_MBUTTONDOWN, Some(&w)) => close_window(w),
+                    (WM_LBUTTONDOWN, Some(&w)) if wins.len() == 1 => {
+                        if w == fg && IsIconic(fg) == 0 {
+                            note_minimize(fg);
+                            ShowWindow(fg, SW_MINIMIZE);
+                        } else {
+                            bring(w);
+                        }
+                    }
+                    (WM_LBUTTONDOWN, Some(_)) => {
+                        let w = wins[wins.iter().position(|&w| w == fg).map_or(0, |a| (a + 1) % wins.len())];
+                        bring(w);
+                    }
+                    _ => {}
+                }
+                return;
+            }
             let at = wins.iter().position(|&w| w == GetForegroundWindow());
             match msg {
                 // several windows: the next one each click (the list menu belongs to the primary bar)
@@ -286,6 +346,22 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> 
         }
         WM_MOUSELEAVE => {
             HOT.set((null_mut(), NONE));
+            InvalidateRect(hwnd, null(), 0);
+        }
+        WM_RBUTTONDOWN => {
+            // the app menu of the button under the pointer, hung over this bar
+            let i = hit(hwnd, x);
+            if let Some(b) = (i >= 1).then(|| view(hwnd).get(i as usize).cloned()).flatten() {
+                let (x0, bw, _) = geometry(hwnd, {
+                    let mut r: RECT = zeroed();
+                    GetClientRect(hwnd, &mut r);
+                    r.right
+                });
+                let mut bar: RECT = zeroed();
+                GetWindowRect(hwnd, &mut bar);
+                app_menu_of(b, 0);
+                fly::move_menu_to(bar, at_top(), bar.left + x0 + i * (bw + sc(4)) + bw / 2);
+            }
             InvalidateRect(hwnd, null(), 0);
         }
         WM_LBUTTONDOWN | WM_MBUTTONDOWN => {
