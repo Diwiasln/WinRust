@@ -1053,6 +1053,8 @@ pub unsafe fn layout_children(cw: i32, ch: i32) {
     MoveWindow(chrome, 0, 0, cw, top, 1);
     MoveWindow(nav, 0, top, nw, h, 1);
     MoveWindow(list, nw, top, cw - nw, h, 1);
+    let hw = HOMEW.get();
+    if !hw.is_null() { MoveWindow(hw, nw, top, cw - nw, h, 1); }
     fit_columns(list);
 }
 
@@ -1195,6 +1197,219 @@ pub unsafe extern "system" fn nav_proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) 
                 PRESS.set((5000 + i as i32, now()));
                 InvalidateRect(h, ptr::null(), 0);
                 PostMessageW(GetParent(h), WM_UI, 20, i as isize);
+            }
+        }
+        _ => return DefWindowProcW(h, m, wp, lp),
+    }
+    0
+}
+
+// ---------- the Home page: cards for the user's folders and drives, a list of the files opened lately ----------
+
+struct HItem { sec: u8, title: String, sub: String, path: PathBuf, glyph: &'static str, cap: Option<(u64, u64)>, dir: bool }
+
+thread_local! {
+    static HOMEW: Cell<HWND> = const { Cell::new(std::ptr::null_mut()) };
+    static HSCROLL: Cell<i32> = const { Cell::new(0) };
+    static HHOT: Cell<i32> = const { Cell::new(-1) };
+    static HITEMS: RefCell<Vec<HItem>> = const { RefCell::new(Vec::new()) };
+}
+
+pub unsafe fn home_init(h: HWND) { HOMEW.set(h); }
+
+/// The path (and whether it is a folder) of card / row `i`, for the window to open.
+pub fn home_path(i: usize) -> Option<(PathBuf, bool)> { HITEMS.with_borrow(|v| v.get(i).map(|x| (x.path.clone(), x.dir))) }
+
+/// Home page on (the list hides) or off.
+pub unsafe fn home_show(on: bool, list: HWND) {
+    let hw = HOMEW.get();
+    if hw.is_null() { return; }
+    if on {
+        let mut v = vec![];
+        let mut head = 0;
+        NAV.with_borrow(|n| {
+            for it in n {
+                if it.path.as_os_str().is_empty() { head += 1; continue; }
+                if crate::home::is_home(&it.path) || crate::is_bin(&it.path) { continue; }
+                let sec = match head { 1 => 0, 2 => 1, _ => continue };
+                let sub = match (sec, it.cap) {
+                    (_, Some((free, total))) => { let gb = |b: u64| b as f64 / 1_073_741_824.0; format!("{:.0} GB free of {:.0} GB", gb(free), gb(total)) }
+                    _ => it.path.parent().map_or(String::new(), |p| p.to_string_lossy().into_owned()),
+                };
+                v.push(HItem { sec, title: it.title.clone(), sub, path: it.path.clone(), glyph: it.glyph, cap: it.cap, dir: true });
+            }
+        });
+        for (p, when) in crate::home::recent(12) {
+            let name = p.file_name().map_or_else(String::new, |n| n.to_string_lossy().into_owned());
+            v.push(HItem { sec: 2, title: name, sub: format!("{}   \u{00B7}   {}", p.parent().map_or(String::new(), |d| d.to_string_lossy().into_owned()), crate::date_text(when)), path: p, glyph: "\u{E8A5}", cap: None, dir: false });
+        }
+        HITEMS.set(v);
+        HSCROLL.set(0);
+        HHOT.set(-1);
+    }
+    ShowWindow(hw, if on { SW_SHOW } else { SW_HIDE });
+    ShowWindow(list, if on { SW_HIDE } else { SW_SHOW });
+    if on { InvalidateRect(hw, ptr::null(), 0); }
+}
+
+const HM: i32 = 32; // side margin
+const HGAP: i32 = 12;
+
+/// Where everything sits for a window `cw` wide: (rect per item in the order of HITEMS, section headings with their y, total height).
+fn home_layout(cw: i32, items: &[HItem]) -> (Vec<RECT>, Vec<(u8, i32)>, i32) {
+    let avail = (cw - sc(2 * HM)).max(sc(200));
+    let mut rects = vec![RECT { left: 0, top: 0, right: 0, bottom: 0 }; items.len()];
+    let mut heads = vec![];
+    let mut y = sc(96);
+    for sec in 0..3u8 {
+        let idx: Vec<usize> = (0..items.len()).filter(|&i| items[i].sec == sec).collect();
+        if idx.is_empty() { continue; }
+        heads.push((sec, y));
+        y += sc(40);
+        let (minw, hgt) = match sec { 0 => (sc(190), sc(64)), 1 => (sc(260), sc(96)), _ => (avail, sc(48)) };
+        let cols = ((avail + sc(HGAP)) / (minw + sc(HGAP))).max(1);
+        let tw = (avail - sc(HGAP) * (cols - 1)) / cols;
+        for (k, &i) in idx.iter().enumerate() {
+            let (c, r) = (k as i32 % cols, k as i32 / cols);
+            let gap = if sec == 2 { sc(4) } else { sc(HGAP) };
+            let x = sc(HM) + c * (tw + sc(HGAP));
+            let top = y + r * (hgt + gap);
+            rects[i] = RECT { left: x, top, right: x + tw, bottom: top + hgt };
+        }
+        let rows = (idx.len() as i32 + cols - 1) / cols;
+        y += rows * (hgt + if sec == 2 { sc(4) } else { sc(HGAP) }) + sc(18);
+    }
+    (rects, heads, y + sc(8))
+}
+
+fn home_hit(cw: i32, x: i32, yy: i32) -> Option<usize> {
+    HITEMS.with_borrow(|items| {
+        let (rects, _, _) = home_layout(cw, items);
+        let y = yy + HSCROLL.get();
+        rects.iter().position(|r| x >= r.left && x < r.right && y >= r.top && y < r.bottom)
+    })
+}
+
+unsafe fn paint_home(hwnd: HWND) {
+    let mut ps: PAINTSTRUCT = std::mem::zeroed();
+    let wdc = BeginPaint(hwnd, &mut ps);
+    let mut cr: RECT = std::mem::zeroed();
+    GetClientRect(hwnd, &mut cr);
+    BUSY.set(false);
+    let (dc, bmp) = (CreateCompatibleDC(wdc), CreateCompatibleBitmap(wdc, cr.right.max(1), cr.bottom.max(1)));
+    let old = SelectObject(dc, bmp);
+    let bg = CreateSolidBrush(pal().bg);
+    FillRect(dc, &cr, bg);
+    DeleteObject(bg);
+    winrust_common::style::backdrop(dc, cr, sc(100) as f32 / 100.0);
+    SetBkMode(dc, TRANSPARENT as i32);
+    let f = |px, wt| font(px, wt, ui_face()) as HFONT;
+    let (f_title, f_head, f_txt, f_small, f_glyph) = (f(26, 600), f(15, 600), f(14, 400), f(12, 400), font(20, 400, winrust_common::style::icon_face()) as HFONT);
+    let of = SelectObject(dc, f_txt);
+    let scroll = HSCROLL.get();
+    let hot = HHOT.get();
+    let user = env::var("USERNAME").unwrap_or_default();
+    SelectObject(dc, f_title);
+    let hello = if user.is_empty() { crate::home::title().to_string() } else { tf!("Добро пожаловать, {}", "Welcome, {}", ja: "ようこそ、{} さん", pt: "Olá, {}", zh: "欢迎，{}", tr: "Hoş geldin, {}", user) };
+    text(dc, &hello, rc(sc(HM), sc(30) - scroll, cr.right - sc(HM), sc(78) - scroll), pal().text, DT_LEFT);
+    let card = mix(pal().bg, pal().text, 0.05);
+    HITEMS.with_borrow(|items| {
+        let (rects, heads, _) = home_layout(cr.right, items);
+        for (sec, y) in heads {
+            SelectObject(dc, f_head);
+            let name = match sec {
+                0 => t!("Быстрый доступ", "Quick access", ja: "クイック アクセス", pt: "Acesso rápido", zh: "快速访问", tr: "Hızlı erişim"),
+                1 => t!("Устройства и диски", "Devices and drives", ja: "デバイスとドライブ", pt: "Dispositivos e unidades", zh: "设备和驱动器", tr: "Aygıtlar ve sürücüler"),
+                _ => t!("Недавние файлы", "Recent files", ja: "最近使ったファイル", pt: "Arquivos recentes", zh: "最近的文件", tr: "Son dosyalar"),
+            };
+            text(dc, name, rc(sc(HM), y - scroll, cr.right - sc(HM), y + sc(30) - scroll), pal().text, DT_LEFT);
+        }
+        for (i, it) in items.iter().enumerate() {
+            let mut r = rects[i];
+            r.top -= scroll;
+            r.bottom -= scroll;
+            if r.bottom < 0 || r.top > cr.bottom { continue; }
+            let (th, p) = (hv(8000 + i as i32, hot == i as i32), press_t(8000 + i as i32));
+            if it.sec == 2 {
+                // a recent file: a plain row that lights up
+                if th > 0.01 || p > 0.0 { fill(dc, r, mix(mix(pal().bg, pal().hover, th), pal().accent, 0.3 * p), sc(10)); }
+                SelectObject(dc, f_glyph);
+                text(dc, it.glyph, rc(r.left + sc(8), r.top, r.left + sc(44), r.bottom), pal().accent, DT_CENTER);
+                SelectObject(dc, f_txt);
+                text(dc, &it.title, rc(r.left + sc(54), r.top + sc(4), r.right - sc(12), r.top + sc(24)), pal().text, DT_LEFT);
+                SelectObject(dc, f_small);
+                text(dc, &it.sub, rc(r.left + sc(54), r.top + sc(24), r.right - sc(12), r.bottom - sc(3)), pal().dim, DT_LEFT);
+                continue;
+            }
+            // a card: a hairline border, a faint fill that brightens on hover, an accent chip with the glyph
+            fill(dc, r, mix(pal().line, pal().accent, 0.8 * th), sc(14));
+            fill(dc, rc(r.left + 1, r.top + 1, r.right - 1, r.bottom - 1), mix(mix(card, pal().hover, th), pal().accent, 0.25 * p), sc(13));
+            let chip = sc(40);
+            let cy = if it.sec == 1 { r.top + sc(14) } else { (r.top + r.bottom - chip) / 2 };
+            let cr2 = rc(r.left + sc(14), cy, r.left + sc(14) + chip, cy + chip);
+            fill(dc, cr2, mix(card, pal().accent, 0.2), sc(12));
+            SelectObject(dc, f_glyph);
+            text(dc, it.glyph, cr2, pal().accent, DT_CENTER);
+            let tx = cr2.right + sc(12);
+            SelectObject(dc, f_txt);
+            if it.sec == 1 {
+                text(dc, &it.title, rc(tx, r.top + sc(12), r.right - sc(12), r.top + sc(34)), pal().text, DT_LEFT);
+                if let Some((free, total)) = it.cap.filter(|c| c.1 > 0) {
+                    let used = 1.0 - free as f32 / total as f32;
+                    let bar = rc(tx, r.top + sc(42), r.right - sc(16), r.top + sc(48));
+                    fill(dc, bar, mix(card, pal().text, 0.14), sc(6));
+                    let fw = (((bar.right - bar.left) as f32) * used) as i32;
+                    fill(dc, rc(bar.left, bar.top, bar.left + fw.max(sc(6)), bar.bottom), if used > 0.9 { winrust_common::style::BAD } else { pal().accent }, sc(6));
+                }
+                SelectObject(dc, f_small);
+                text(dc, &it.sub, rc(r.left + sc(16), r.top + sc(62), r.right - sc(12), r.bottom - sc(8)), pal().dim, DT_LEFT);
+            } else {
+                text(dc, &it.title, rc(tx, r.top + sc(10), r.right - sc(12), r.top + sc(32)), pal().text, DT_LEFT);
+                SelectObject(dc, f_small);
+                text(dc, &it.sub, rc(tx, r.top + sc(32), r.right - sc(12), r.bottom - sc(8)), pal().dim, DT_LEFT);
+            }
+        }
+    });
+    SelectObject(dc, of);
+    for hf in [f_title, f_head, f_txt, f_small, f_glyph] { DeleteObject(hf as _); }
+    BitBlt(wdc, 0, 0, cr.right, cr.bottom, dc, 0, 0, SRCCOPY);
+    SelectObject(dc, old);
+    DeleteObject(bmp);
+    DeleteDC(dc);
+    EndPaint(hwnd, &ps);
+    if BUSY.get() { SetTimer(hwnd, 4, 16, None); } else { KillTimer(hwnd, 4); }
+}
+
+unsafe fn home_scroll(hwnd: HWND, by: i32) {
+    let mut cr: RECT = std::mem::zeroed();
+    GetClientRect(hwnd, &mut cr);
+    let total = HITEMS.with_borrow(|v| home_layout(cr.right, v).2);
+    let s = (HSCROLL.get() + by).min(total - cr.bottom).max(0);
+    if HSCROLL.replace(s) != s { InvalidateRect(hwnd, ptr::null(), 0); }
+}
+
+pub unsafe extern "system" fn home_proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
+    let (x, y) = ((lp & 0xFFFF) as i16 as i32, ((lp >> 16) & 0xFFFF) as i16 as i32);
+    let width = || { let mut cr: RECT = std::mem::zeroed(); GetClientRect(h, &mut cr); cr.right };
+    match m {
+        WM_PAINT => paint_home(h),
+        WM_ERASEBKGND => return 1,
+        WM_SIZE => { home_scroll(h, 0); InvalidateRect(h, ptr::null(), 0); }
+        WM_TIMER if wp == 4 => { InvalidateRect(h, ptr::null(), 0); }
+        WM_MOUSEMOVE => {
+            let k = home_hit(width(), x, y).map_or(-1, |i| i as i32);
+            let mut tme = TRACKMOUSEEVENT { cbSize: size_of::<TRACKMOUSEEVENT>() as u32, dwFlags: TME_LEAVE, hwndTrack: h, dwHoverTime: 0 };
+            TrackMouseEvent(&mut tme);
+            if HHOT.replace(k) != k { InvalidateRect(h, ptr::null(), 0); SetCursor(LoadCursorW(0 as _, if k >= 0 { IDC_HAND } else { IDC_ARROW })); }
+        }
+        WM_SETCURSOR => { SetCursor(LoadCursorW(0 as _, if HHOT.get() >= 0 { IDC_HAND } else { IDC_ARROW })); return 1; }
+        WM_MOUSELEAVE => { HHOT.set(-1); InvalidateRect(h, ptr::null(), 0); }
+        WM_MOUSEWHEEL => home_scroll(h, -i32::from((wp >> 16) as u16 as i16) * sc(80) / 120),
+        WM_LBUTTONDOWN => {
+            if let Some(i) = home_hit(width(), x, y) {
+                PRESS.set((8000 + i as i32, now()));
+                InvalidateRect(h, ptr::null(), 0);
+                PostMessageW(GetParent(h), WM_UI, 40, i as isize);
             }
         }
         _ => return DefWindowProcW(h, m, wp, lp),

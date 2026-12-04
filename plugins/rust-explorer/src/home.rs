@@ -109,3 +109,8 @@ fn lnk_target(lnk: &Path) -> Option<PathBuf> {
         (n > 0).then(|| PathBuf::from(String::from_utf16_lossy(&buf[..n])))
     }
 }
+
+/// The newest `max` files opened lately, with the time they were opened (FILETIME).
+pub fn recent(max: usize) -> Vec<(PathBuf, u64)> {
+    recent_files(max).into_iter().map(|p| { let t = fs::metadata(&p).map_or(0, |m| m.last_write_time()); (p, t) }).collect()
+}
