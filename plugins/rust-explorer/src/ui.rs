@@ -1143,25 +1143,15 @@ unsafe fn paint_nav(hwnd: HWND) {
     let foot = rc(0, cr.bottom - sc(NAV_FOOT), cr.right, cr.bottom);
     fill(dc, foot, pal().bg, 0);
     fill(dc, rc(sc(12), foot.top, cr.right - sc(12), foot.top + 1), pal().line, 0);
-    let on = crate::single_window();
-    let gear = rc(cr.right - sc(48), foot.top + sc(4), cr.right - sc(8), foot.bottom - sc(4));
+    // one button: the Settings page (the window switch lives there too)
+    let gear = rc(sc(8), foot.top + sc(4), cr.right - sc(8), foot.bottom - sc(4));
     let in_settings = ST.with(|c| c.try_borrow().is_ok_and(|s| crate::home::is_settings(&s.dir)));
     let (gh, gp) = (hv(7001, NAVGEAR.get()), press_t(7001));
     if gh > 0.01 || gp > 0.0 || in_settings { fill(dc, gear, mix(mix(pal().bg, pal().hover, gh.max(if in_settings { 0.8 } else { 0.0 })), pal().accent, 0.3 * gp), sc(10)); }
     SelectObject(dc, f_glyph);
-    text(dc, "\u{E713}", gear, if in_settings { pal().accent } else { mix(pal().dim, pal().text, gh) }, DT_CENTER);
-    let r = rc(sc(8), foot.top + sc(4), cr.right - sc(52), foot.bottom - sc(4));
-    let (th, p) = (hv(7000, NAVFOOT.get()), press_t(7000));
-    if th > 0.01 || p > 0.0 { fill(dc, r, mix(mix(pal().bg, pal().hover, th), pal().accent, 0.3 * p), sc(10)); }
-    SelectObject(dc, f_glyph);
-    text(dc, "\u{E737}", rc(r.left + sc(10), r.top, r.left + sc(40), r.bottom), if on { pal().accent } else { pal().dim }, DT_CENTER);
+    text(dc, "\u{E713}", rc(gear.left + sc(10), gear.top, gear.left + sc(40), gear.bottom), if in_settings { pal().accent } else { mix(pal().dim, pal().text, gh) }, DT_CENTER);
     SelectObject(dc, f_txt);
-    let label = if on {
-        t!("Все папки в одном окне", "Every folder in the same window", ja: "すべてのフォルダーを同じウィンドウで", pt: "Cada pasta na mesma janela", zh: "所有文件夹在同一窗口", tr: "Her klasör aynı pencerede")
-    } else {
-        t!("Каждая папка в новом окне", "Every folder in a new window", ja: "フォルダーごとに新しいウィンドウ", pt: "Cada pasta em uma nova janela", zh: "每个文件夹新开窗口", tr: "Her klasör yeni pencerede")
-    };
-    text(dc, label, rc(r.left + sc(48), r.top, r.right - sc(8), r.bottom), mix(pal().dim, pal().text, th.max(if on { 0.6 } else { 0.0 })), DT_LEFT);
+    text(dc, crate::home::settings_title(), rc(gear.left + sc(48), gear.top, gear.right - sc(8), gear.bottom), mix(pal().dim, pal().text, gh.max(if in_settings { 0.8 } else { 0.0 })), DT_LEFT);
     fill(dc, rc(cr.right - 1, 0, cr.right, cr.bottom), pal().line, 0); // hairline between the pane and the list
     BitBlt(wdc, 0, 0, cr.right, cr.bottom, dc, 0, 0, SRCCOPY);
     SelectObject(dc, of);
@@ -1179,7 +1169,7 @@ pub unsafe extern "system" fn nav_proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) 
     let mut cr0: RECT = std::mem::zeroed();
     GetClientRect(h, &mut cr0);
     let on_foot = |y: i32| y >= cr0.bottom - sc(NAV_FOOT);
-    let on_gear = |x: i32, y: i32| on_foot(y) && x >= cr0.right - sc(52);
+    let on_gear = |_x: i32, y: i32| on_foot(y);
     match m {
         WM_PAINT => paint_nav(h),
         WM_ERASEBKGND => return 1,
