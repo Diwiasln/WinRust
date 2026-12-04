@@ -130,7 +130,7 @@ unsafe fn paint(hwnd: HWND) {
                 bi.bmiHeader = BITMAPINFOHEADER { biSize: size_of::<BITMAPINFOHEADER>() as u32, biWidth: i.w, biHeight: -i.h, biPlanes: 1, biBitCount: 32, biCompression: BI_RGB, ..std::mem::zeroed() };
                 SetStretchBltMode(mem, if z < 1.0 { HALFTONE } else { COLORONCOLOR } as _);
                 SetBrushOrgEx(mem, 0, 0, null_mut());
-                StretchDIBits(mem, x as i32, y as i32, (i.w as f64 * z).round() as i32, (i.h as f64 * z).round() as i32, 0, 0, i.w, i.h, i.bgra.as_ptr() as _, &bi, DIB_RGB_COLORS, SRCCOPY);
+                StretchDIBits(mem, x as i32, y as i32, (i.w as f64 * z).round() as i32, (i.h as f64 * z).round() as i32, 0, 0, i.w, i.h, i.px().as_ptr() as _, &bi, DIB_RGB_COLORS, SRCCOPY);
             } else {
                 SelectObject(mem, a.font as _);
                 SetBkMode(mem, TRANSPARENT as _);
@@ -200,12 +200,27 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> 
             WM_IMG => {
                 let (g, r) = *Box::from_raw(lp as *mut (u32, Result<decode::Img, String>));
                 if g == GEN.load(Relaxed) {
+                    KillTimer(hwnd, 1);
                     APP.with_borrow_mut(|a| match r {
-                        Ok(i) => (a.img, a.note) = (Some(i), String::new()),
+                        Ok(i) => {
+                            if i.frames.len() > 1 {
+                                SetTimer(hwnd, 1, i.frames[0].1, None); // an animated GIF: the next frame after its delay
+                            }
+                            (a.img, a.note) = (Some(i), String::new())
+                        }
                         Err(e) => (a.img, a.note) = (None, winrust_common::tf!("Не удалось открыть это изображение: {}", "Cannot open this picture: {}", ja: "この画像を開けません: {}", pt: "Não foi possível abrir esta imagem: {}", zh: "无法打开这张图片：{}", e)),
                     });
                     InvalidateRect(hwnd, null(), 0);
                     title(hwnd);
+                }
+                0
+            }
+            WM_TIMER => {
+                KillTimer(hwnd, 1);
+                let next = APP.with_borrow_mut(|a| a.img.as_mut().and_then(|i| i.advance()));
+                if let Some(ms) = next {
+                    SetTimer(hwnd, 1, ms, None);
+                    InvalidateRect(hwnd, null(), 0);
                 }
                 0
             }

@@ -193,6 +193,23 @@ pub fn run_elevated_task() -> bool {
     std::process::Command::new("schtasks").args(["/run", "/tn", "rtaskmgr"]).creation_flags(0x0800_0000).status().is_ok_and(|s| s.success())
 }
 
+/// Стандартное окно «Выполнить» (shell32 ordinal 61 = RunFileDlg). Свой поток: окно крутит модальный цикл до закрытия.
+/// `explorer.exe shell:::{...}` не работает, когда оболочка заменена (rust-explorer).
+pub fn run_dialog() {
+    std::thread::spawn(|| unsafe {
+        let sh = winapi::um::libloaderapi::LoadLibraryW(wide("shell32.dll").as_ptr());
+        if sh.is_null() {
+            return;
+        }
+        let f = winapi::um::libloaderapi::GetProcAddress(sh, 61 as *const i8);
+        if f.is_null() {
+            return;
+        }
+        type RunFileDlg = unsafe extern "system" fn(*mut std::ffi::c_void, *mut std::ffi::c_void, *const u16, *const u16, *const u16, u32);
+        std::mem::transmute::<_, RunFileDlg>(f)(null_mut(), null_mut(), std::ptr::null(), std::ptr::null(), std::ptr::null(), 0);
+    });
+}
+
 /// Запускает себя заново с запросом UAC и аргументами `args`. true — пользователь согласился.
 pub fn relaunch_as_admin(args: &str) -> bool {
     let Ok(exe) = std::env::current_exe() else { return false };
