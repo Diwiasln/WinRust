@@ -39,6 +39,81 @@ thread_local! {
     /// A tab pressed with the left button: (its index, where the press was, whether the pointer has moved far enough to drag).
     static TABDRAG: Cell<Option<(usize, i32, i32, bool)>> = const { Cell::new(None) };
 }
+thread_local! {
+    static GHOST: Cell<HWND> = const { Cell::new(std::ptr::null_mut()) }; // the little card that follows a dragged tab
+    static GHOSTINFO: RefCell<(String, u8)> = const { RefCell::new((String::new(), 0)) }; // its text and what a drop would do
+}
+
+/// What dropping a dragged tab at `pt` does: 0 nothing (own window / only tab), 1 a window of its own, 2 joins the explorer
+/// window under the pointer (returned too).
+pub unsafe fn drop_kind(me: HWND, pt: POINT) -> (u8, HWND) {
+    let root = GetAncestor(WindowFromPoint(pt), GA_ROOT);
+    if root == me {
+        return (0, std::ptr::null_mut());
+    }
+    let mut cls = [0u16; 32];
+    let n = GetClassNameW(root, cls.as_mut_ptr(), 32).max(0) as usize;
+    if !root.is_null() && String::from_utf16_lossy(&cls[..n]) == "RustExplorer" { (2, root) } else { (1, std::ptr::null_mut()) }
+}
+
+unsafe extern "system" fn ghost_proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
+    match m {
+        0x0084 => -1, // WM_NCHITTEST: HTTRANSPARENT, the pointer and WindowFromPoint look through it
+        WM_ERASEBKGND => 1,
+        WM_PAINT => {
+            let mut ps: PAINTSTRUCT = std::mem::zeroed();
+            let dc = BeginPaint(h, &mut ps);
+            let mut r: RECT = std::mem::zeroed();
+            GetClientRect(h, &mut r);
+            let (label, kind) = GHOSTINFO.with_borrow(|g| g.clone());
+            let edge = match kind { 1 => pal().accent, 2 => pal().accent, _ => pal().line };
+            fill(dc, r, edge, sc(10));
+            fill(dc, rc(r.left + sc(2), r.top + sc(2), r.right - sc(2), r.bottom - sc(2)), mix(pal().bg, pal().hover, 0.7), sc(8));
+            SetBkMode(dc, TRANSPARENT as _);
+            let (fg, fi) = (font(13, 400, ui_face()) as HFONT, font(15, 400, winrust_common::style::icon_face()) as HFONT);
+            let o = SelectObject(dc, fi);
+            // new window / joins another window / nothing: a glyph says it before the name does
+            text(dc, match kind { 1 => "\u{E8A7}", 2 => "\u{E710}", _ => "\u{E711}" }, rc(r.left + sc(10), r.top, r.left + sc(32), r.bottom), if kind == 0 { pal().dim } else { pal().accent }, DT_CENTER);
+            SelectObject(dc, fg);
+            text(dc, &label, rc(r.left + sc(36), r.top, r.right - sc(10), r.bottom), if kind == 0 { pal().dim } else { pal().text }, DT_LEFT);
+            SelectObject(dc, o);
+            DeleteObject(fg as _);
+            DeleteObject(fi as _);
+            EndPaint(h, &ps);
+            0
+        }
+        _ => DefWindowProcW(h, m, wp, lp),
+    }
+}
+
+/// Shows (or moves) the card with a dragged tab's name next to the pointer. `kind`: see drop_kind.
+unsafe fn ghost_show(label: &str, kind: u8, pt: POINT) {
+    let mut g = GHOST.get();
+    let (gw, gh) = (sc(230), sc(34));
+    if g.is_null() {
+        let inst = GetModuleHandleW(ptr::null());
+        RegisterClassW(&WNDCLASSW { lpfnWndProc: Some(ghost_proc), hInstance: inst, lpszClassName: w("RxGhost").as_ptr(), hCursor: LoadCursorW(0 as _, IDC_ARROW), ..std::mem::zeroed() });
+        g = CreateWindowExW(WS_EX_LAYERED | WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_TRANSPARENT, w("RxGhost").as_ptr(), ptr::null(), WS_POPUP, pt.x, pt.y, gw, gh, 0 as _, 0 as _, inst, ptr::null());
+        SetLayeredWindowAttributes(g, 0, 235, LWA_ALPHA);
+        SetWindowRgn(g, CreateRoundRectRgn(0, 0, gw + 1, gh + 1, sc(12), sc(12)), 0);
+        GHOST.set(g);
+    }
+    if GHOSTINFO.with_borrow_mut(|i| { let new = (label.to_string(), kind); let diff = *i != new; *i = new; diff }) {
+        InvalidateRect(g, ptr::null(), 0);
+    }
+    SetWindowPos(g, HWND_TOPMOST, pt.x + sc(16), pt.y + sc(18), gw, gh, SWP_NOACTIVATE | SWP_SHOWWINDOW);
+}
+
+unsafe fn ghost_end() {
+    let g = GHOST.replace(ptr::null_mut());
+    if !g.is_null() {
+        DestroyWindow(g);
+    }
+}
+
+/// The tab being dragged, once it has really started moving (it is painted lifted).
+pub fn dragged_tab() -> Option<usize> { TABDRAG.get().filter(|d| d.3).map(|d| d.0) }
+
 /// How far from the tab strip (px, before scaling) the pointer may go while a tab is dragged to reorder; further = tear off.
 const TEAR: i32 = 24;
 
@@ -550,7 +625,7 @@ unsafe fn paint_chrome(hwnd: HWND) {
         let on = i == active;
         let (th, ta) = (hv(TAB + i as i32, hot == TAB + i as i32 || hot == CLOSE + i as i32), hv(1000 + i as i32, on));
         let p = press_t(TAB + i as i32);
-        fill(dc, *t, mix(mix(mix(pal().bg, pal().hover, th), pal().active, ta), pal().accent, 0.35 * p), sc(8));
+        fill(dc, *t, mix(mix(mix(pal().bg, pal().hover, th), pal().active, ta), pal().accent, (0.35 * p).max(if dragged_tab() == Some(i) { 0.45 } else { 0.0 })), sc(8));
         if ta > 0.01 { fill(dc, rc(t.left + (t.right - t.left) / 2 - sc(12), t.bottom - sc(3), t.left + (t.right - t.left) / 2 + sc(12), t.bottom), mix(pal().active, pal().accent, ta), sc(3)); }
         SelectObject(dc, f_txt);
         text(dc, &labels[i], rc(t.left + sc(14), t.top, t.right - sc(if labels.len() > 1 { 30 } else { 10 }), t.bottom), mix(pal().dim, pal().text, ta.max(th)), DT_LEFT);
@@ -726,6 +801,19 @@ pub unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> L
                         }
                     }
                     TABDRAG.set(Some((at, sx, sy, dragging)));
+                    if dragging {
+                        // far from the strip: a card with the tab's name follows the pointer and says what a drop would do
+                        if y > sc(8 - TEAR) && y < sc(36 + TEAR) {
+                            ghost_end();
+                        } else {
+                            let (me, mut pt) = (GetAncestor(h, GA_ROOT), POINT { x: 0, y: 0 });
+                            GetCursorPos(&mut pt);
+                            let (n, name) = ST.with(|c| c.try_borrow().map_or((0, String::new()), |s| (s.tabs.len(), s.tabs.get(at).map(label).unwrap_or_default())));
+                            let kind = match drop_kind(me, pt).0 { 1 if n < 2 => 0, k => k }; // the only tab cannot make a window of its own
+                            ghost_show(&name, kind, pt);
+                        }
+                        InvalidateRect(h, ptr::null(), 0);
+                    }
                 }
             }
             let k = match hit(&layout_now(), x, y) { NONE => crumb_at(x, y).map_or(NONE, |i| CRUMB + i as i32), k => k };
@@ -769,13 +857,15 @@ pub unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> L
         WM_LBUTTONUP => {
             // let go far from the strip: the tab leaves for a window of its own (or another window's tabs)
             if let Some((i, _, _, dragging)) = TABDRAG.take() {
+                ghost_end();
                 ReleaseCapture();
+                InvalidateRect(h, ptr::null(), 0);
                 if dragging && (y <= sc(8 - TEAR) || y >= sc(36 + TEAR)) {
                     PostMessageW(GetParent(h), WM_UI, 31, i as isize);
                 }
             }
         }
-        WM_CAPTURECHANGED => TABDRAG.set(None),
+        WM_CAPTURECHANGED => { TABDRAG.set(None); ghost_end(); InvalidateRect(h, ptr::null(), 0); }
         WM_COMMAND if (wp >> 16) == 0x0100 || (wp >> 16) == 0x0200 => {
             // edit got / lost focus: shown only while typing (the path parts otherwise), outline colour
             ShowWindow(lp as HWND, if (wp >> 16) == 0x0100 { SW_SHOW } else { SW_HIDE });
@@ -815,6 +905,7 @@ const NAV_HEAD: i32 = 32;
 
 struct NavItem { title: String, path: PathBuf, glyph: &'static str, cap: Option<(u64, u64)> } // empty path = section heading; cap = (free, total) bytes of a drive
 
+const NAV_FOOT: i32 = 44; // the switch at the bottom of the pane: every folder in the same window / in a new one
 const NAV_DRIVE: i32 = 52; // a drive row also shows how full it is
 
 fn nav_h(it: &NavItem) -> i32 {
@@ -825,6 +916,7 @@ thread_local! {
     static NAV: RefCell<Vec<NavItem>> = const { RefCell::new(Vec::new()) };
     static NAVWND: Cell<isize> = const { Cell::new(0) };
     static NAVHOT: Cell<i32> = const { Cell::new(-1) };
+    static NAVFOOT: Cell<bool> = const { Cell::new(false) }; // the pointer is over the switch
     static NAVSCROLL: Cell<i32> = const { Cell::new(0) }; // px the pane is scrolled down (many drives, #326)
 }
 
@@ -973,7 +1065,7 @@ unsafe fn nav_scroll(hwnd: HWND, by: i32) {
     let mut cr: RECT = std::mem::zeroed();
     GetClientRect(hwnd, &mut cr);
     let content = NAV.with_borrow(|n| n.iter().map(nav_h).sum::<i32>()) + sc(16);
-    let s = nav_clamp(NAVSCROLL.get(), by, content, cr.bottom);
+    let s = nav_clamp(NAVSCROLL.get(), by, content, cr.bottom - sc(NAV_FOOT));
     if NAVSCROLL.replace(s) != s { InvalidateRect(hwnd, ptr::null(), 0); }
 }
 
@@ -1044,6 +1136,23 @@ unsafe fn paint_nav(hwnd: HWND) {
             y += hgt;
         }
     });
+    // the switch: folders open as tabs of the window already open (on) or each in a window of its own (off)
+    let foot = rc(0, cr.bottom - sc(NAV_FOOT), cr.right, cr.bottom);
+    fill(dc, foot, pal().bg, 0);
+    fill(dc, rc(sc(12), foot.top, cr.right - sc(12), foot.top + 1), pal().line, 0);
+    let on = crate::single_window();
+    let r = rc(sc(8), foot.top + sc(4), cr.right - sc(8), foot.bottom - sc(4));
+    let (th, p) = (hv(7000, NAVFOOT.get()), press_t(7000));
+    if th > 0.01 || p > 0.0 { fill(dc, r, mix(mix(pal().bg, pal().hover, th), pal().accent, 0.3 * p), sc(10)); }
+    SelectObject(dc, f_glyph);
+    text(dc, "\u{E737}", rc(r.left + sc(10), r.top, r.left + sc(40), r.bottom), if on { pal().accent } else { pal().dim }, DT_CENTER);
+    SelectObject(dc, f_txt);
+    let label = if on {
+        t!("Все папки в одном окне", "Every folder in the same window", ja: "すべてのフォルダーを同じウィンドウで", pt: "Cada pasta na mesma janela", zh: "所有文件夹在同一窗口", tr: "Her klasör aynı pencerede")
+    } else {
+        t!("Каждая папка в новом окне", "Every folder in a new window", ja: "フォルダーごとに新しいウィンドウ", pt: "Cada pasta em uma nova janela", zh: "每个文件夹新开窗口", tr: "Her klasör yeni pencerede")
+    };
+    text(dc, label, rc(r.left + sc(48), r.top, r.right - sc(8), r.bottom), mix(pal().dim, pal().text, th.max(if on { 0.6 } else { 0.0 })), DT_LEFT);
     fill(dc, rc(cr.right - 1, 0, cr.right, cr.bottom), pal().line, 0); // hairline between the pane and the list
     BitBlt(wdc, 0, 0, cr.right, cr.bottom, dc, 0, 0, SRCCOPY);
     SelectObject(dc, of);
@@ -1057,21 +1166,29 @@ unsafe fn paint_nav(hwnd: HWND) {
 
 pub unsafe extern "system" fn nav_proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
     let y = ((lp >> 16) & 0xFFFF) as i16 as i32;
+    let on_foot = |y: i32| { let mut cr: RECT = std::mem::zeroed(); GetClientRect(h, &mut cr); y >= cr.bottom - sc(NAV_FOOT) };
     match m {
         WM_PAINT => paint_nav(h),
         WM_ERASEBKGND => return 1,
         WM_TIMER if wp == 4 => { InvalidateRect(h, ptr::null(), 0); }
         WM_MOUSEMOVE => {
-            let k = nav_hit(y).map_or(-1, |i| i as i32);
+            let foot = on_foot(y);
+            let k = if foot { -1 } else { nav_hit(y).map_or(-1, |i| i as i32) };
+            if NAVFOOT.replace(foot) != foot { InvalidateRect(h, ptr::null(), 0); }
             let mut tme = TRACKMOUSEEVENT { cbSize: size_of::<TRACKMOUSEEVENT>() as u32, dwFlags: TME_LEAVE, hwndTrack: h, dwHoverTime: 0 };
             TrackMouseEvent(&mut tme);
             if NAVHOT.replace(k) != k { InvalidateRect(h, ptr::null(), 0); }
         }
-        WM_MOUSELEAVE => { NAVHOT.set(-1); InvalidateRect(h, ptr::null(), 0); }
+        WM_MOUSELEAVE => { NAVHOT.set(-1); NAVFOOT.set(false); InvalidateRect(h, ptr::null(), 0); }
         // one wheel notch (120) = two rows
         WM_MOUSEWHEEL => nav_scroll(h, -i32::from((wp >> 16) as u16 as i16) * sc(NAV_ROW * 2) / 120),
         WM_RBUTTONUP => {
-            if let Some(i) = nav_hit(y) { PostMessageW(GetParent(h), WM_UI, 22, i as isize); }
+            if let Some(i) = nav_hit(y).filter(|_| !on_foot(y)) { PostMessageW(GetParent(h), WM_UI, 22, i as isize); }
+        }
+        WM_LBUTTONDOWN if on_foot(y) => {
+            crate::flip_marker(&crate::separate_marker());
+            PRESS.set((7000, now()));
+            InvalidateRect(h, ptr::null(), 0);
         }
         WM_LBUTTONDOWN => {
             if let Some(i) = nav_hit(y) {

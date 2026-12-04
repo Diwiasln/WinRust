@@ -269,7 +269,9 @@ fn flip_marker(k: &Path) {
     if k.exists() { let _ = fs::remove_file(k); } else { if let Some(d) = k.parent() { let _ = fs::create_dir_all(d); } let _ = fs::write(k, "1"); }
 }
 /// One window, every folder a tab of it (#313).
-fn single_marker() -> PathBuf { mixed_marker().with_file_name("single-window") }
+fn separate_marker() -> PathBuf { mixed_marker().with_file_name("separate-windows") }
+/// Folders open as tabs of the explorer window that is already open, unless the menu switched that off.
+fn single_window() -> bool { !separate_marker().exists() }
 fn mixed_marker() -> PathBuf { PathBuf::from(env::var_os("APPDATA").unwrap_or_default()).join("rust-explorer").join("folders-mixed") }
 fn group_marker() -> PathBuf { PathBuf::from(env::var_os("APPDATA").unwrap_or_default()).join(r"rust-explorer\group-by-date") }
 static THUMBS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false); // thumbnail view: no headings
@@ -690,7 +692,7 @@ unsafe fn bg_menu(h: HWND) {
         // the same switch as Ctrl+H, here because nobody finds the shortcut (#264)
         menu::item(m, 16, "\u{E7B3}", t!("Скрытые элементы", "Hidden items", ja: "隠しファイル", pt: "Itens ocultos", zh: "隐藏的项目", tr: "Gizli öğeler"), SHOW_HIDDEN.load(Relaxed));
         menu::item(m, 13, "\u{E81C}", t!("Группировать по дате", "Group by date", ja: "日付でグループ化", pt: "Agrupar por data", zh: "按日期分组", tr: "Tarihe göre grupla"), group_on());
-        menu::item(m, 32, "\u{E737}", t!("Все папки в одном окне", "All folders in one window", ja: "すべてのフォルダーを 1 つのウィンドウで", pt: "Todas as pastas em uma janela", zh: "所有文件夹使用同一窗口", tr: "Tüm klasörler tek pencerede"), single_marker().exists());
+        menu::item(m, 32, "\u{E737}", t!("Все папки в одном окне", "All folders in one window", ja: "すべてのフォルダーを 1 つのウィンドウで", pt: "Todas as pastas em uma janela", zh: "所有文件夹使用同一窗口", tr: "Tüm klasörler tek pencerede"), single_window());
     } else {
         menu::item(m, 8, "\u{E8D2}", t!("Упорядочить значки по имени", "Sort icons by name", ja: "名前順にアイコンを並べ替え", pt: "Classificar ícones por nome", zh: "按名称排列图标", tr: "Simgeleri ada göre sırala"), false);
         menu::item(m, 9, "\u{E787}", t!("Упорядочить значки по дате", "Sort icons by date", ja: "日付順にアイコンを並べ替え", pt: "Classificar ícones por data", zh: "按日期排列图标", tr: "Simgeleri tarihe göre sırala"), false);
@@ -724,7 +726,7 @@ unsafe fn bg_menu(h: HWND) {
         15 => flip_marker(&preview::off_marker()),
         18 => open_term(&dir),
         19 => open_code(&dir),
-        32 => flip_marker(&single_marker()),
+        32 => flip_marker(&separate_marker()),
         40..=43 => { // keep saved icon positions, mapped to the new grid
             let size = [75, 85, 100, 125][id as usize - 40];
             let k = desktop_scale_file();
@@ -1113,17 +1115,17 @@ fn tab_new() {
 }
 
 /// A tab dragged out of the strip: it becomes a tab of the explorer window under the pointer, or a window of its own there.
-/// Dropped on this window again it stays where it is. The last tab of a window cannot leave.
+/// Dropped on this window again it stays where it is. The only tab of a window can join another window (this one closes then)
+/// but not make a window of its own.
 fn tab_detach(h: HWND, i: usize) {
-    let Some(dir) = ST.with_borrow(|st| if st.tabs.len() > 1 { st.tabs.get(i).cloned() } else { None }) else { return };
+    let (dir, only) = ST.with_borrow(|st| (st.tabs.get(i).cloned(), st.tabs.len() < 2));
+    let Some(dir) = dir else { return };
     unsafe {
         let mut pt = POINT { x: 0, y: 0 };
         GetCursorPos(&mut pt);
-        let root = GetAncestor(WindowFromPoint(pt), GA_ROOT);
-        if root == h { return; }
-        let mut cls = [0u16; 32];
-        let n = GetClassNameW(root, cls.as_mut_ptr(), 32).max(0) as usize;
-        let ok = if !root.is_null() && String::from_utf16_lossy(&cls[..n]) == "RustExplorer" {
+        let (kind, root) = ui::drop_kind(h, pt);
+        if kind == 0 || (only && kind != 2) { return; } // own window, or the only tab asking for a window of its own
+        let ok = if kind == 2 {
             let mut pid = 0;
             GetWindowThreadProcessId(root, &mut pid);
             AllowSetForegroundWindow(pid);
@@ -1132,7 +1134,9 @@ fn tab_detach(h: HWND, i: usize) {
             AllowSetForegroundWindow(u32::MAX); // the new window must come to the front
             env::current_exe().ok().is_some_and(|exe| std::process::Command::new(exe).arg(&dir).arg("--new-window").arg(format!("--at={},{}", pt.x, pt.y)).spawn().is_ok())
         };
-        if ok { tab_close_at(h, i); }
+        if ok {
+            if only { PostMessageW(h, WM_CLOSE, 0, 0); } else { tab_close_at(h, i); } // its last tab moved: nothing left to show
+        }
     }
 }
 
@@ -2710,7 +2714,7 @@ fn main() {
         return;
     }
     let new_window = env::args().any(|a| a == "--new-window"); // a tab torn off another window: never handed to an open one
-    if !bin && !new_window && env::args().nth(1).as_deref() != Some("--desktop") && single_marker().exists() && give_to_open_window() { return; }
+    if !bin && !new_window && env::args().nth(1).as_deref() != Some("--desktop") && single_window() && give_to_open_window() { return; }
     sh::init();
     unsafe {
         SetProcessDPIAware(); // sharp text at any scaling; every size below goes through ui::sc
