@@ -77,12 +77,12 @@ pub(crate) unsafe fn relook(moved: bool) {
 pub(crate) unsafe fn language_page() {
     use i18n::Lang::*;
     let mut items = vec![back()];
-    for (k, l) in [En, Ru, Ja, Pt, Zh].into_iter().enumerate() {
+    for (k, l) in [En, Ru, Ja, Pt, Zh, Tr].into_iter().enumerate() {
         let it = fly::MItem::new(l.name()).on(l == i18n::lang());
         items.push(if k == 0 { it.sep() } else { it });
     }
     gear_page("\u{E774}", t!("Язык", "Language", ja: "言語", pt: "Idioma", zh: "语言", tr: "Dil"), t!("Язык всех программ WinRust", "The language of every WinRust program", ja: "すべての WinRust プログラムの言語", pt: "O idioma de todos os programas da WinRust", zh: "所有 WinRust 程序的语言", tr: "Her WinRust programının dili"), items, move |i| {
-        let Some(&l) = i.checked_sub(1).and_then(|k| [En, Ru, Ja, Pt, Zh].get(k)) else { return style_menu() };
+        let Some(&l) = i.checked_sub(1).and_then(|k| [En, Ru, Ja, Pt, Zh, Tr].get(k)) else { return style_menu() };
         i18n::set_lang(l);
         InvalidateRect(BAR.load(Relaxed) as HWND, null(), 0);
         language_page();
