@@ -18,7 +18,62 @@ const MAX_IMAGE_BYTES: usize = 64 << 20;
 #[derive(Clone, PartialEq)]
 pub enum Entry {
     Text(String),
-    Image(std::rc::Rc<Vec<u8>>),
+    /// The DIB, and what else the app put beside it (PNG, the HTML with the picture's address, GIF): an animated picture
+    /// lives in those, the DIB is one still frame.
+    Image(std::rc::Rc<Vec<u8>>, std::rc::Rc<Vec<(u32, Vec<u8>)>>),
+    /// Files copied in a file manager (the CF_HDROP bytes) and their names.
+    Files(std::rc::Rc<Vec<u8>>, String),
+}
+
+const CF_HDROP: u32 = 15;
+
+/// The bytes of one clipboard format (the clipboard is open).
+unsafe fn read(f: u32) -> Option<Vec<u8>> {
+    if IsClipboardFormatAvailable(f) == 0 {
+        return None;
+    }
+    let h = GetClipboardData(f);
+    if h.is_null() {
+        return None;
+    }
+    let n = GlobalSize(h as _);
+    let p = GlobalLock(h as _) as *const u8;
+    if p.is_null() {
+        return None;
+    }
+    let v = (n > 0 && n <= MAX_IMAGE_BYTES).then(|| std::slice::from_raw_parts(p, n).to_vec());
+    GlobalUnlock(h as _);
+    v
+}
+
+/// Puts `b` on the (open, emptied) clipboard as format `f`.
+unsafe fn write(f: u32, b: &[u8]) -> bool {
+    let g = GlobalAlloc(GMEM_MOVEABLE, b.len());
+    if g.is_null() {
+        return false;
+    }
+    let p = GlobalLock(g) as *mut u8;
+    std::ptr::copy_nonoverlapping(b.as_ptr(), p, b.len());
+    GlobalUnlock(g);
+    let ok = !SetClipboardData(f, g as _).is_null(); // the clipboard owns the memory from here on
+    if !ok {
+        GlobalFree(g);
+    }
+    ok
+}
+
+/// The file names in a CF_HDROP block (DROPFILES: the offset of the list, ..., wide flag; names end with 0, the list with 00).
+fn drop_names(b: &[u8]) -> Vec<String> {
+    let at = |o: usize| b.get(o..o + 4).map_or(0, |x| u32::from_le_bytes([x[0], x[1], x[2], x[3]]));
+    let (start, wide) = (at(0) as usize, at(16) != 0);
+    let Some(list) = b.get(start..) else { return vec![] };
+    let full: Vec<String> = if wide {
+        let w: Vec<u16> = list.chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect();
+        w.split(|&c| c == 0).take_while(|s| !s.is_empty()).map(String::from_utf16_lossy).collect()
+    } else {
+        list.split(|&c| c == 0).take_while(|s| !s.is_empty()).map(|s| String::from_utf8_lossy(s).into_owned()).collect()
+    };
+    full.iter().map(|p| p.rsplit('\\').next().unwrap_or(p).to_string()).collect()
 }
 
 thread_local! {
@@ -34,7 +89,7 @@ pub unsafe fn init(bar: HWND) {
 pub fn push(v: &mut Vec<Entry>, e: Entry) {
     match &e {
         Entry::Text(s) if s.trim().is_empty() => return,
-        Entry::Image(b) if b.is_empty() => return,
+        Entry::Image(b, _) if b.is_empty() => return,
         _ => {}
     }
     v.retain(|x| *x != e);
@@ -43,7 +98,7 @@ pub fn push(v: &mut Vec<Entry>, e: Entry) {
     // pictures are big: only the newest few stay
     let mut seen = 0;
     v.retain(|x| match x {
-        Entry::Image(_) => {
+        Entry::Image(..) => {
             seen += 1;
             seen <= MAX_IMAGES
         }
@@ -60,10 +115,20 @@ fn format(name: &str) -> u32 {
 pub unsafe fn on_update(bar: HWND) {
     let private = ["ExcludeClipboardContentFromMonitorProcessing", "CanIncludeInClipboardHistory", "Clipboard Viewer Ignore"].iter().any(|f| IsClipboardFormatAvailable(format(f)) != 0);
     let text = IsClipboardFormatAvailable(CF_UNICODETEXT) != 0;
-    if private || (!text && IsClipboardFormatAvailable(CF_DIB) == 0) || OpenClipboard(bar) == 0 {
+    let files = IsClipboardFormatAvailable(CF_HDROP) != 0;
+    if private || (!text && !files && IsClipboardFormatAvailable(CF_DIB) == 0) || OpenClipboard(bar) == 0 {
         return;
     }
     let mut s = None;
+    if files {
+        // copied files (a .gif from a folder): pasted back as the files themselves
+        let e = read(CF_HDROP).map(|b| { let n = drop_names(&b); Entry::Files(std::rc::Rc::new(b), n.join(", ")) });
+        CloseClipboard();
+        if let Some(e) = e {
+            HIST.with_borrow_mut(|v| push(v, e));
+        }
+        return;
+    }
     if !text {
         // a picture only (a copied cell or web text also brings a bitmap: that case keeps the text)
         let h = GetClipboardData(CF_DIB);
@@ -71,7 +136,8 @@ pub unsafe fn on_update(bar: HWND) {
             let n = GlobalSize(h as _);
             let p = GlobalLock(h as _) as *const u8;
             if !p.is_null() && n > 0 && n <= MAX_IMAGE_BYTES {
-                s = Some(Entry::Image(std::rc::Rc::new(std::slice::from_raw_parts(p, n).to_vec())));
+                let extra: Vec<(u32, Vec<u8>)> = ["PNG", "HTML Format", "GIF", "image/gif"].iter().map(|n| format(n)).filter_map(|f| read(f).map(|b| (f, b))).collect();
+                s = Some(Entry::Image(std::rc::Rc::new(std::slice::from_raw_parts(p, n).to_vec()), std::rc::Rc::new(extra)));
             }
             if !p.is_null() {
                 GlobalUnlock(h as _);
@@ -120,24 +186,17 @@ unsafe fn set_text(bar: HWND, s: &str) -> bool {
     ok
 }
 
-unsafe fn set_image(bar: HWND, b: &[u8]) -> bool {
-    let g = GlobalAlloc(GMEM_MOVEABLE, b.len());
-    if g.is_null() {
-        return false;
-    }
-    let p = GlobalLock(g) as *mut u8;
-    std::ptr::copy_nonoverlapping(b.as_ptr(), p, b.len());
-    GlobalUnlock(g);
+/// Several formats at once: (format, bytes).
+unsafe fn set_formats(bar: HWND, all: &[(u32, &[u8])]) -> bool {
     if OpenClipboard(bar) == 0 {
-        GlobalFree(g);
         return false;
     }
     EmptyClipboard();
-    let ok = !SetClipboardData(CF_DIB, g as _).is_null();
-    CloseClipboard();
-    if !ok {
-        GlobalFree(g);
+    let mut ok = false;
+    for (f, b) in all {
+        ok |= write(*f, b);
     }
+    CloseClipboard();
     ok
 }
 
@@ -193,7 +252,8 @@ pub unsafe fn show(bar: HWND, cx: i32) {
     }
     let mut items: Vec<crate::fly::MItem> = v.iter().map(|e| match e {
         Entry::Text(s) => crate::fly::MItem::new(label(s)),
-        Entry::Image(b) => crate::fly::MItem::new(image_label(b)).thumb(b.clone()),
+        Entry::Image(b, _) => crate::fly::MItem::new(image_label(b)).thumb(b.clone()),
+        Entry::Files(_, names) => crate::fly::MItem::new(label(&format!("{}: {names}", winrust_common::t!("Файлы", "Files", ja: "ファイル", pt: "Arquivos", zh: "文件", tr: "Dosya")))),
     }).collect();
     items.push(crate::fly::MItem::new(winrust_common::t!("Очистить всё", "Clear all", ja: "すべてクリア", pt: "Limpar tudo", zh: "全部清除", tr: "Tümünü temizle")).sep());
     let bar = bar as usize;
@@ -203,7 +263,12 @@ pub unsafe fn show(bar: HWND, cx: i32) {
         };
         let ok = match e {
             Entry::Text(s) => set_text(bar as HWND, s),
-            Entry::Image(b) => set_image(bar as HWND, b.as_slice()),
+            Entry::Image(b, extra) => {
+                let mut all: Vec<(u32, &[u8])> = vec![(CF_DIB, b.as_slice())];
+                all.extend(extra.iter().map(|(f, x)| (*f, x.as_slice())));
+                set_formats(bar as HWND, &all)
+            }
+            Entry::Files(b, _) => set_formats(bar as HWND, &[(CF_HDROP, b.as_slice())]),
         };
         if ok && !target.is_null() {
             crate::force_fg(target);
@@ -229,5 +294,9 @@ mod tests {
         assert!(v.len() == 25 && v[0] == super::Entry::Text("39".into()));
         assert_eq!(super::label("x\n  y\tz"), "x y z");
         assert!(super::label(&"й".repeat(100)).ends_with('…'));
+        // DROPFILES (20 bytes, wide) + "C:\a\b.gif\0\0"
+        let mut d = vec![20u8, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0];
+        d.extend("C:\\a\\b.gif\0\0".encode_utf16().flat_map(|c| c.to_le_bytes()));
+        assert_eq!(super::drop_names(&d), ["b.gif"]);
     }
 }
