@@ -179,6 +179,9 @@ pub(crate) unsafe fn tray_click(t: (HWND, u32, u32, u32), left: bool) -> bool {
     let mut pid = 0u32;
     GetWindowThreadProcessId(hwnd, &mut pid);
     AllowSetForegroundWindow(pid); // so the app can bring its popup menu to the front
+    // Steam (and other Chromium based apps) draw their tray menu in a helper process, not in the process of the icon: it
+    // needs the right too, or its menu never gets the focus and so never closes on a click outside (ASFW_ANY = every process)
+    AllowSetForegroundWindow(u32::MAX);
     let mut pt: POINT = zeroed();
     GetCursorPos(&mut pt);
     let post = |ev: u32| {
