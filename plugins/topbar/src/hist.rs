@@ -14,6 +14,69 @@ const CF_DIB: u32 = 8;
 const MAX_IMAGES: usize = 8;
 const MAX_IMAGE_BYTES: usize = 64 << 20;
 
+#[link(name = "urlmon")]
+unsafe extern "system" {
+    fn URLDownloadToFileW(caller: *mut core::ffi::c_void, url: *const u16, file: *const u16, reserved: u32, cb: *mut core::ffi::c_void) -> i32;
+}
+
+/// Animated pictures fetched for the history: address -> the .gif file in %TEMP%\winrust-clip. A browser's "copy image" puts
+/// one still frame on the clipboard and the picture's address beside it; the file is what pastes animated.
+static GIFS: std::sync::Mutex<Vec<(String, std::path::PathBuf)>> = std::sync::Mutex::new(Vec::new());
+
+fn gif_dir() -> std::path::PathBuf {
+    std::env::temp_dir().join("winrust-clip")
+}
+
+/// The address of the picture in a clipboard "HTML Format" block, when it is a .gif over https.
+fn gif_url(html: &[u8]) -> Option<String> {
+    let s = String::from_utf8_lossy(html);
+    let at = s.find("<img ")?;
+    let rest = &s[at..];
+    let src = &rest[rest.find("src=\"")? + 5..];
+    let url = src[..src.find('"')?].replace("&amp;", "&");
+    let path = url.split(['?', '#']).next().unwrap_or("").to_lowercase();
+    (url.starts_with("https://") && path.ends_with(".gif")).then_some(url)
+}
+
+/// A safe file name for the picture at `url`: its last path part, letters, digits, '-', '_' and '.' only.
+fn gif_name(url: &str) -> String {
+    let last = url.split(['?', '#']).next().unwrap_or("").rsplit('/').next().unwrap_or("");
+    let clean: String = last.chars().filter(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.')).collect();
+    if clean.len() > 4 { clean } else { "picture.gif".to_string() }
+}
+
+/// Fetches the picture off the UI thread; kept only when it really is a GIF and not huge.
+fn fetch_gif(url: String) {
+    if GIFS.lock().unwrap().iter().any(|g| g.0 == url) {
+        return;
+    }
+    std::thread::spawn(move || {
+        let n = GIFS.lock().unwrap().len();
+        let dir = gif_dir().join(n.to_string());
+        let _ = std::fs::create_dir_all(&dir);
+        let file = dir.join(gif_name(&url));
+        let (u, f): (Vec<u16>, Vec<u16>) = (url.encode_utf16().chain([0]).collect(), file.to_string_lossy().encode_utf16().chain([0]).collect());
+        let ok = unsafe { URLDownloadToFileW(std::ptr::null_mut(), u.as_ptr(), f.as_ptr(), 0, std::ptr::null_mut()) } == 0;
+        let good = ok && std::fs::metadata(&file).is_ok_and(|m| m.len() <= MAX_IMAGE_BYTES as u64) && {
+            use std::io::Read;
+            let mut head = [0u8; 4];
+            std::fs::File::open(&file).and_then(|mut f| f.read_exact(&mut head)).is_ok() && &head == b"GIF8"
+        };
+        if good {
+            GIFS.lock().unwrap().push((url, file));
+        } else {
+            let _ = std::fs::remove_file(&file);
+        }
+    });
+}
+
+/// CF_HDROP bytes for one file.
+fn drop_of(file: &std::path::Path) -> Vec<u8> {
+    let mut b = vec![20u8, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0];
+    b.extend(file.to_string_lossy().encode_utf16().chain([0, 0]).flat_map(|c| c.to_le_bytes()));
+    b
+}
+
 /// One thing copied: text, or a picture as the bytes of a CF_DIB.
 #[derive(Clone, PartialEq)]
 pub enum Entry {
@@ -83,6 +146,7 @@ thread_local! {
 /// Starts listening (WM_CLIPBOARDUPDATE comes to `bar`).
 pub unsafe fn init(bar: HWND) {
     AddClipboardFormatListener(bar);
+    let _ = std::fs::remove_dir_all(gif_dir()); // the last run's fetched pictures
 }
 
 /// The newest copy goes on top; a repeat moves up instead of appearing twice.
@@ -137,6 +201,9 @@ pub unsafe fn on_update(bar: HWND) {
             let p = GlobalLock(h as _) as *const u8;
             if !p.is_null() && n > 0 && n <= MAX_IMAGE_BYTES {
                 let extra: Vec<(u32, Vec<u8>)> = ["PNG", "HTML Format", "GIF", "image/gif"].iter().map(|n| format(n)).filter_map(|f| read(f).map(|b| (f, b))).collect();
+                if let Some(url) = extra.iter().find(|x| x.0 == format("HTML Format")).and_then(|x| gif_url(&x.1)) {
+                    fetch_gif(url); // the animated file, for when this entry is pasted
+                }
                 s = Some(Entry::Image(std::rc::Rc::new(std::slice::from_raw_parts(p, n).to_vec()), std::rc::Rc::new(extra)));
             }
             if !p.is_null() {
@@ -264,8 +331,13 @@ pub unsafe fn show(bar: HWND, cx: i32) {
         let ok = match e {
             Entry::Text(s) => set_text(bar as HWND, s),
             Entry::Image(b, extra) => {
+                // an animated picture that was fetched goes as its file (what chats take as a GIF), the still frame beside it
+                let gif = extra.iter().find(|x| x.0 == format("HTML Format")).and_then(|x| gif_url(&x.1)).and_then(|u| GIFS.lock().unwrap().iter().find(|g| g.0 == u).map(|g| g.1.clone())).filter(|f| f.is_file()).map(|f| drop_of(&f));
                 let mut all: Vec<(u32, &[u8])> = vec![(CF_DIB, b.as_slice())];
-                all.extend(extra.iter().map(|(f, x)| (*f, x.as_slice())));
+                match &gif {
+                    Some(d) => all.insert(0, (CF_HDROP, d.as_slice())),
+                    None => all.extend(extra.iter().map(|(f, x)| (*f, x.as_slice()))),
+                }
                 set_formats(bar as HWND, &all)
             }
             Entry::Files(b, _) => set_formats(bar as HWND, &[(CF_HDROP, b.as_slice())]),
@@ -298,5 +370,11 @@ mod tests {
         let mut d = vec![20u8, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0];
         d.extend("C:\\a\\b.gif\0\0".encode_utf16().flat_map(|c| c.to_le_bytes()));
         assert_eq!(super::drop_names(&d), ["b.gif"]);
+        assert_eq!(super::drop_names(&super::drop_of(std::path::Path::new(r"C:\t\x y.gif"))), ["x y.gif"]);
+        let html = br#"<!--StartFragment--><img src="https://e.org/a/Rot_%28l%29.GIF?x=1&amp;y=2" alt="g"/>"#;
+        assert_eq!(super::gif_url(html).as_deref(), Some("https://e.org/a/Rot_%28l%29.GIF?x=1&y=2"));
+        assert_eq!(super::gif_url(br#"<img src="https://e.org/a.png">"#), None);
+        assert_eq!(super::gif_url(br#"<img src="http://e.org/a.gif">"#), None);
+        assert_eq!(super::gif_name("https://e.org/a/Rot_%28l%29.GIF?x=1"), "Rot_28l29.GIF");
     }
 }
