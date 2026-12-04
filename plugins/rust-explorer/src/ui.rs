@@ -205,8 +205,8 @@ pub(crate) fn friendly_date(ft: u64) -> String {
     let now = (now.dwHighDateTime as u64) << 32 | now.dwLowDateTime as u64;
     let (today, yest) = (date_text(now), date_text(now.saturating_sub(864_000_000_000))); // 24 h in 100 ns ticks
     match s.get(..10) {
-        Some(d) if s.len() >= 16 && today.get(..10) == Some(d) => tf!("Сегодня, {}", "Today, {}", ja: "今日 {}", pt: "Hoje, {}", zh: "今天 {}", &s[11..]),
-        Some(d) if s.len() >= 16 && yest.get(..10) == Some(d) => tf!("Вчера, {}", "Yesterday, {}", ja: "昨日 {}", pt: "Ontem, {}", zh: "昨天 {}", &s[11..]),
+        Some(d) if s.len() >= 16 && today.get(..10) == Some(d) => tf!("Сегодня, {}", "Today, {}", ja: "今日 {}", pt: "Hoje, {}", zh: "今天 {}", tr: "Bugün, {}", &s[11..]),
+        Some(d) if s.len() >= 16 && yest.get(..10) == Some(d) => tf!("Вчера, {}", "Yesterday, {}", ja: "昨日 {}", pt: "Ontem, {}", zh: "昨天 {}", tr: "Dün, {}", &s[11..]),
         _ => s,
     }
 }
@@ -247,7 +247,7 @@ pub unsafe fn list_draw(lp: LPARAM) -> LRESULT {
                 let of = SelectObject(dc, f_big);
                 text(dc, "\u{E8B7}", rc(0, mid - sc(40), cr.right, mid + sc(10)), mix(listbg(), pal().dim, 0.5), DT_CENTER);
                 SelectObject(dc, f_txt);
-                let msg = if SEARCHING.with_borrow(|s| s.is_some()) { t!("Ничего не найдено", "Nothing found", ja: "何も見つかりません", pt: "Nada encontrado", zh: "未找到任何内容") } else { t!("Эта папка пуста", "This folder is empty", ja: "このフォルダーは空です", pt: "Esta pasta está vazia", zh: "此文件夹为空") };
+                let msg = if SEARCHING.with_borrow(|s| s.is_some()) { t!("Ничего не найдено", "Nothing found", ja: "何も見つかりません", pt: "Nada encontrado", zh: "未找到任何内容", tr: "Hiçbir şey bulunamadı") } else { t!("Эта папка пуста", "This folder is empty", ja: "このフォルダーは空です", pt: "Esta pasta está vazia", zh: "此文件夹为空", tr: "Bu klasör boş") };
                 text(dc, msg, rc(0, mid + sc(14), cr.right, mid + sc(40)), pal().dim, DT_CENTER);
                 SelectObject(dc, of);
                 DeleteObject(f_big);
@@ -655,7 +655,7 @@ pub unsafe fn paint_status(h: HWND) {
         })
     });
     if let Some((n, sel, bytes)) = snap {
-        let selected = |s: usize| tf!("выбрано: {}", "{} selected", ja: "{} 個選択", pt: "{} selecionado(s)", zh: "已选择 {} 项", s);
+        let selected = |s: usize| tf!("выбрано: {}", "{} selected", ja: "{} 個選択", pt: "{} selecionado(s)", zh: "已选择 {} 项", tr: "{} seçili", s);
         let left = match (sel, bytes) {
             (0, _) => items_text(n),
             (s, 0) => format!("{}  \u{00B7}  {}", items_text(n), selected(s)),
@@ -663,10 +663,10 @@ pub unsafe fn paint_status(h: HWND) {
         };
         let left = crate::jobs::status_text().unwrap_or(left); // a copy, packing or unpacking in progress
         let by = [
-            t!("Имя", "Name", ja: "名前", pt: "Nome", zh: "名称"),
-            t!("Дата", "Date", ja: "日付", pt: "Data", zh: "日期"),
-            t!("Тип", "Type", ja: "種類", pt: "Tipo", zh: "类型"),
-            t!("Размер", "Size", ja: "サイズ", pt: "Tamanho", zh: "大小"),
+            t!("Имя", "Name", ja: "名前", pt: "Nome", zh: "名称", tr: "Ad"),
+            t!("Дата", "Date", ja: "日付", pt: "Data", zh: "日期", tr: "Tarih"),
+            t!("Тип", "Type", ja: "種類", pt: "Tipo", zh: "类型", tr: "Tür"),
+            t!("Размер", "Size", ja: "サイズ", pt: "Tamanho", zh: "大小", tr: "Boyut"),
         ][SORT_COL.load(Relaxed).min(3)];
         let right = format!("{by} {}", if SORT_ASC.load(Relaxed) { "\u{2191}" } else { "\u{2193}" });
         let f = font(12, 400, ui_face()) as HFONT;
@@ -753,7 +753,7 @@ pub unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> L
             // right click on a pinned folder: unpin it
             if let Some(p) = nav_hit(y).and_then(nav_path).filter(|p| pins().contains(p)) {
                 let menu = CreatePopupMenu();
-                AppendMenuW(menu, MF_STRING, 1, w(t!("Открепить от быстрого доступа", "Unpin from Quick access", ja: "クイック アクセスからピン留めを解除", pt: "Desafixar do Acesso rápido", zh: "从快速访问取消固定")).as_ptr());
+                AppendMenuW(menu, MF_STRING, 1, w(t!("Открепить от быстрого доступа", "Unpin from Quick access", ja: "クイック アクセスからピン留めを解除", pt: "Desafixar do Acesso rápido", zh: "从快速访问取消固定", tr: "Hızlı erişimden kaldır")).as_ptr());
                 let mut pt: POINT = std::mem::zeroed();
                 GetCursorPos(&mut pt);
                 let id = TrackPopupMenu(menu, TPM_RETURNCMD | TPM_RIGHTBUTTON, pt.x, pt.y, 0, h, ptr::null());
@@ -845,15 +845,15 @@ pub fn nav_init(h: HWND) {
     NAVWND.set(h as isize);
     let home = PathBuf::from(env::var_os("USERPROFILE").unwrap_or_default());
     let head = |lbl: &str| NavItem { title: lbl.into(), path: PathBuf::new(), glyph: "", cap: None };
-    let mut v = vec![head(t!("Быстрый доступ", "Quick access", ja: "クイック アクセス", pt: "Acesso rápido", zh: "快速访问")), NavItem { title: t!("Главная", "Home", ja: "ホーム", pt: "Início", zh: "主页").into(), path: home.clone(), glyph: "\u{E80F}", cap: None }];
+    let mut v = vec![head(t!("Быстрый доступ", "Quick access", ja: "クイック アクセス", pt: "Acesso rápido", zh: "快速访问", tr: "Hızlı erişim")), NavItem { title: t!("Главная", "Home", ja: "ホーム", pt: "Início", zh: "主页", tr: "Ana sayfa").into(), path: home.clone(), glyph: "\u{E80F}", cap: None }];
     use windows::Win32::UI::Shell::{FOLDERID_Desktop, FOLDERID_Documents, FOLDERID_Downloads, FOLDERID_Music, FOLDERID_Pictures, FOLDERID_Videos};
     let known = [
-        (t!("Рабочий стол", "Desktop", ja: "デスクトップ", pt: "Área de Trabalho", zh: "桌面"), &FOLDERID_Desktop, "\u{E7F4}"),
-        (t!("Загрузки", "Downloads", ja: "ダウンロード", pt: "Downloads", zh: "下载"), &FOLDERID_Downloads, "\u{E896}"),
-        (t!("Документы", "Documents", ja: "ドキュメント", pt: "Documentos", zh: "文档"), &FOLDERID_Documents, "\u{E8A5}"),
-        (t!("Изображения", "Pictures", ja: "ピクチャ", pt: "Imagens", zh: "图片"), &FOLDERID_Pictures, "\u{E91B}"),
-        (t!("Музыка", "Music", ja: "ミュージック", pt: "Música", zh: "音乐"), &FOLDERID_Music, "\u{E8D6}"),
-        (t!("Видео", "Videos", ja: "ビデオ", pt: "Vídeos", zh: "视频"), &FOLDERID_Videos, "\u{E714}"),
+        (t!("Рабочий стол", "Desktop", ja: "デスクトップ", pt: "Área de Trabalho", zh: "桌面", tr: "Masaüstü"), &FOLDERID_Desktop, "\u{E7F4}"),
+        (t!("Загрузки", "Downloads", ja: "ダウンロード", pt: "Downloads", zh: "下载", tr: "İndirilenler"), &FOLDERID_Downloads, "\u{E896}"),
+        (t!("Документы", "Documents", ja: "ドキュメント", pt: "Documentos", zh: "文档", tr: "Belgeler"), &FOLDERID_Documents, "\u{E8A5}"),
+        (t!("Изображения", "Pictures", ja: "ピクチャ", pt: "Imagens", zh: "图片", tr: "Resimler"), &FOLDERID_Pictures, "\u{E91B}"),
+        (t!("Музыка", "Music", ja: "ミュージック", pt: "Música", zh: "音乐", tr: "Müzik"), &FOLDERID_Music, "\u{E8D6}"),
+        (t!("Видео", "Videos", ja: "ビデオ", pt: "Vídeos", zh: "视频", tr: "Videolar"), &FOLDERID_Videos, "\u{E714}"),
     ];
     for (lbl, id, g) in known {
         let Some(p) = crate::sh::known_dir(id).filter(|p| p.is_dir()) else { continue };
@@ -862,11 +862,11 @@ pub fn nav_init(h: HWND) {
     if let Some(p) = env::var_os("OneDrive").map(PathBuf::from).filter(|p| p.is_dir()) {
         v.push(NavItem { title: "OneDrive".into(), path: p, glyph: "\u{E753}", cap: None });
     }
-    v.push(NavItem { title: t!("Корзина", "Recycle Bin", ja: "ごみ箱", pt: "Lixeira", zh: "回收站").into(), path: PathBuf::from(crate::BIN), glyph: "\u{E74D}", cap: None });
+    v.push(NavItem { title: t!("Корзина", "Recycle Bin", ja: "ごみ箱", pt: "Lixeira", zh: "回收站", tr: "Geri Dönüşüm Kutusu").into(), path: PathBuf::from(crate::BIN), glyph: "\u{E74D}", cap: None });
     for p in pins() {
         if p.is_dir() { v.push(NavItem { title: p.file_name().map_or_else(|| p.to_string_lossy().into_owned(), |n| n.to_string_lossy().into_owned()), path: p, glyph: "\u{E718}", cap: None }); }
     }
-    v.push(head(t!("Этот компьютер", "This PC", ja: "PC", pt: "Este Computador", zh: "此电脑")));
+    v.push(head(t!("Этот компьютер", "This PC", ja: "PC", pt: "Este Computador", zh: "此电脑", tr: "Bu bilgisayar")));
     unsafe {
         use windows_sys::Win32::Storage::FileSystem::{GetDiskFreeSpaceExW, GetDriveTypeW, GetLogicalDrives, GetVolumeInformationW};
         let mask = GetLogicalDrives();
@@ -878,7 +878,7 @@ pub fn nav_init(h: HWND) {
             let ty = GetDriveTypeW(w(&root).as_ptr());
             if ty == 4 {
                 // a mapped network drive: listed without label and size, they would stall the window while a share is down
-                v.push(NavItem { title: tf!("Сетевой диск ({}:)", "Network Drive ({}:)", ja: "ネットワーク ドライブ ({}:)", pt: "Unidade de rede ({}:)", zh: "网络驱动器（{}:）", letter), path: PathBuf::from(root), glyph: "\u{E8CE}", cap: None });
+                v.push(NavItem { title: tf!("Сетевой диск ({}:)", "Network Drive ({}:)", ja: "ネットワーク ドライブ ({}:)", pt: "Unidade de rede ({}:)", zh: "网络驱动器（{}:）", tr: "Ağ Sürücüsü ({}:)", letter), path: PathBuf::from(root), glyph: "\u{E8CE}", cap: None });
                 continue;
             }
             if !matches!(ty, 2 | 3) { continue; }
@@ -887,7 +887,7 @@ pub fn nav_init(h: HWND) {
             let name = if ok != 0 { wstr(label.as_ptr()) } else { String::new() };
             let (mut free, mut total) = (0u64, 0u64);
             let cap = (GetDiskFreeSpaceExW(w(&root).as_ptr(), &mut free, &mut total, ptr::null_mut()) != 0 && total > 0).then_some((free, total));
-            let base = if name.is_empty() { t!("Локальный диск", "Local Disk", ja: "ローカル ディスク", pt: "Disco local", zh: "本地磁盘") } else { &name };
+            let base = if name.is_empty() { t!("Локальный диск", "Local Disk", ja: "ローカル ディスク", pt: "Disco local", zh: "本地磁盘", tr: "Yerel Disk") } else { &name };
             v.push(NavItem { title: format!("{base} ({letter}:)"), path: PathBuf::from(root), glyph: "\u{EDA2}", cap });
         }
     }
