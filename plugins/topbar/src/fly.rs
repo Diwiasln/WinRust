@@ -1446,6 +1446,26 @@ pub(crate) fn move_to_bar(k: Kind, bar: RECT, top: bool) {
 }
 
 /// A menu that was just opened, moved to hang over `cx` on another monitor's bar.
+/// Puts the open menu right above the rectangle `at` (screen px; a text caret), or below it when there is no room above,
+/// kept inside that monitor's work area.
+pub(crate) fn move_menu_at(at: RECT) {
+    if !is_open(Kind::Menu) {
+        return;
+    }
+    unsafe {
+        let (w, h) = (sc(size(Kind::Menu).0), sc(size(Kind::Menu).1));
+        let mut mi: MONITORINFO = zeroed();
+        mi.cbSize = size_of::<MONITORINFO>() as u32;
+        GetMonitorInfoW(windows_sys::Win32::Graphics::Gdi::MonitorFromPoint(POINT { x: at.left, y: at.top }, 2), &mut mi);
+        let wa = mi.rcWork;
+        let x = at.left.min(wa.right - w - sc(8)).max(wa.left + sc(8));
+        let above = at.top - sc(8) - h;
+        let y = if above >= wa.top + sc(8) { above } else { (at.bottom + sc(8)).min(wa.bottom - h - sc(8)).max(wa.top + sc(8)) };
+        FIN.set((x, y));
+        SetWindowPos(FH.get(), null_mut(), x, y + sc(14), 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+    }
+}
+
 pub(crate) fn move_menu_to(bar: RECT, top: bool, cx: i32) {
     if !is_open(Kind::Menu) {
         return;

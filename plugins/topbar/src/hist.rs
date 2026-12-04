@@ -153,13 +153,43 @@ fn label(s: &str) -> String {
     if one.chars().count() > 60 { format!("{}…", one.chars().take(60).collect::<String>()) } else { one }
 }
 
+/// Where the text caret of the window in front is, in screen px: the system caret first, then what the app tells
+/// accessibility (browsers and Electron apps draw their own caret). None: no text box has the focus.
+unsafe fn caret_rect() -> Option<RECT> {
+    let mut gi: GUITHREADINFO = std::mem::zeroed();
+    gi.cbSize = size_of::<GUITHREADINFO>() as u32;
+    let tid = GetWindowThreadProcessId(GetForegroundWindow(), std::ptr::null_mut());
+    if GetGUIThreadInfo(tid, &mut gi) == 0 {
+        return None;
+    }
+    if !gi.hwndCaret.is_null() {
+        let (mut a, mut b) = (POINT { x: gi.rcCaret.left, y: gi.rcCaret.top }, POINT { x: gi.rcCaret.right, y: gi.rcCaret.bottom });
+        windows_sys::Win32::Graphics::Gdi::ClientToScreen(gi.hwndCaret, &mut a);
+        windows_sys::Win32::Graphics::Gdi::ClientToScreen(gi.hwndCaret, &mut b);
+        return Some(RECT { left: a.x, top: a.y, right: b.x, bottom: b.y });
+    }
+    if gi.hwndFocus.is_null() {
+        return None;
+    }
+    use windows::Win32::{Foundation::HWND as WH, System::Variant::VARIANT, UI::Accessibility::{AccessibleObjectFromWindow, IAccessible}};
+    use windows::core::Interface;
+    let mut acc: Option<IAccessible> = None;
+    AccessibleObjectFromWindow(WH(gi.hwndFocus as _), 0xFFFF_FFF8, &IAccessible::IID, &mut acc as *mut _ as *mut _).ok()?; // OBJID_CARET
+    let (mut x, mut y, mut w, mut h) = (0, 0, 0, 0);
+    acc?.accLocation(&mut x, &mut y, &mut w, &mut h, &VARIANT::from(0i32)).ok()?;
+    (h > 0 && (x != 0 || y != 0)).then_some(RECT { left: x, top: y, right: x + w, bottom: y + h })
+}
+
 /// Win+V: the history as a menu at the middle of the bar; the pick is pasted into the window that was in front.
 pub unsafe fn show(bar: HWND, cx: i32) {
     let target = GetForegroundWindow();
+    let caret = caret_rect(); // asked before the menu opens: it may take the focus state with it
     let v = HIST.with_borrow(|v| v.clone());
     if v.is_empty() {
         let items = vec![crate::fly::MItem::new(winrust_common::t!("Буфер обмена пуст: скопируйте текст", "The clipboard history is empty: copy some text", ja: "クリップボードの履歴は空です。テキストをコピーしてください", pt: "O histórico da área de transferência está vazio: copie um texto", zh: "剪贴板历史为空：请复制一些文本", tr: "Pano geçmişi boş: biraz metin kopyalayın"))];
-        return crate::fly::menu(cx, None, items, |_| {});
+        crate::fly::menu(cx, None, items, |_| {});
+        if let Some(c) = caret { crate::fly::move_menu_at(c); }
+        return;
     }
     let mut items: Vec<crate::fly::MItem> = v.iter().map(|e| match e {
         Entry::Text(s) => crate::fly::MItem::new(label(s)),
@@ -180,6 +210,8 @@ pub unsafe fn show(bar: HWND, cx: i32) {
             crate::keys(&[VK_CONTROL, b'V' as u16]);
         }
     });
+    // typing somewhere: the list opens right above the caret instead of over the bar
+    if let Some(c) = caret { crate::fly::move_menu_at(c); }
 }
 
 #[cfg(test)]
