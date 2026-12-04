@@ -600,11 +600,13 @@ fn desktop_row_spacing(height: i32, desired: i32) -> i32 {
 }
 fn set_desktop_spacing(list: HWND) -> bool {
     let scale = desktop_scale() as i32;
-    let (cx, desired_cy) = ((88 * scale + 50) / 100, (96 * scale + 50) / 100);
-    // the list spans every monitor (#125): rows are fitted to the primary monitor's free height, where desk::Grid starts
+    let (desired_cx, desired_cy) = ((88 * scale + 50) / 100, (96 * scale + 50) / 100);
+    // the list spans every monitor (#125): rows and columns are fitted to the primary monitor's free area, where desk::Grid starts
     let height = (unsafe { GetSystemMetrics(SM_CYSCREEN) }) - desk_top() - desk_bottom();
+    let width = (unsafe { GetSystemMetrics(SM_CXSCREEN) }) - desk_sides().0 - desk_sides().1;
     let cy = desktop_row_spacing(height, ui::sc(desired_cy));
-    let want = ((cy as isize) << 16) | ui::sc(cx) as isize;
+    let cx = desktop_row_spacing(width, ui::sc(desired_cx));
+    let want = ((cy as isize) << 16) | cx as isize;
     if put(list, LVM_GETITEMSPACING, 0, 0) == want { return false; }
     put(list, LVM_SETICONSPACING, 0, want);
     true
@@ -1841,16 +1843,24 @@ mod desk {
         (-vx + desk_sides().0, -vy + desk_top())
     }
 
+    /// The list places an item by its icon's corner, and the icon sits in the middle of its cell: without this offset the
+    /// first column's icons hang half a cell over the edge and their names run onto the monitor next to it.
+    fn icon_inset(list: HWND) -> i32 {
+        let cx = ((put(list, LVM_GETITEMSPACING, 0, 0) as u32) & 0xFFFF) as i32;
+        let px = ui::sc((32 * desktop_scale() as i32 + 50) / 100).max(1);
+        ((cx - px) / 2).max(0)
+    }
+
     fn pos(list: HWND, i: usize) -> (i32, i32) {
         let mut p = POINT { x: 0, y: 0 };
         put(list, LVM_GETITEMPOSITION, i, &mut p as *mut _ as isize);
         let o = origin();
-        (p.x - o.0, p.y - o.1)
+        (p.x - o.0 - icon_inset(list), p.y - o.1)
     }
 
     fn set_pos(list: HWND, i: usize, (x, y): (i32, i32)) {
         let o = origin();
-        let p = POINT { x: x + o.0, y: y + o.1 };
+        let p = POINT { x: x + o.0 + icon_inset(list), y: y + o.1 };
         put(list, LVM_SETITEMPOSITION32, i, &p as *const _ as isize);
     }
 
