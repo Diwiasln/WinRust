@@ -1,5 +1,5 @@
 //! Win+V without Explorer (#171): the bar listens to the clipboard and keeps the last texts copied; Win+V lists them in a menu
-//! and the picked one is put back on the clipboard and pasted into the window that had the focus. Text only, in memory only:
+//! and the picked one is put back on the clipboard and pasted into the window that had the focus. Text and pictures (a picture is kept as its DIB bytes), in memory only:
 //! nothing is written to disk, and copies a password manager marks as private are not kept.
 use std::cell::RefCell;
 use windows_sys::Win32::{
@@ -10,9 +10,19 @@ use windows_sys::Win32::{
 
 const MAX: usize = 25;
 const CF_UNICODETEXT: u32 = 13;
+const CF_DIB: u32 = 8;
+const MAX_IMAGES: usize = 8;
+const MAX_IMAGE_BYTES: usize = 64 << 20;
+
+/// One thing copied: text, or a picture as the bytes of a CF_DIB.
+#[derive(Clone, PartialEq)]
+pub enum Entry {
+    Text(String),
+    Image(std::rc::Rc<Vec<u8>>),
+}
 
 thread_local! {
-    static HIST: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
+    static HIST: RefCell<Vec<Entry>> = const { RefCell::new(Vec::new()) };
 }
 
 /// Starts listening (WM_CLIPBOARDUPDATE comes to `bar`).
@@ -21,13 +31,24 @@ pub unsafe fn init(bar: HWND) {
 }
 
 /// The newest copy goes on top; a repeat moves up instead of appearing twice.
-pub fn push(v: &mut Vec<String>, s: String) {
-    if s.trim().is_empty() {
-        return;
+pub fn push(v: &mut Vec<Entry>, e: Entry) {
+    match &e {
+        Entry::Text(s) if s.trim().is_empty() => return,
+        Entry::Image(b) if b.is_empty() => return,
+        _ => {}
     }
-    v.retain(|x| *x != s);
-    v.insert(0, s);
+    v.retain(|x| *x != e);
+    v.insert(0, e);
     v.truncate(MAX);
+    // pictures are big: only the newest few stay
+    let mut seen = 0;
+    v.retain(|x| match x {
+        Entry::Image(_) => {
+            seen += 1;
+            seen <= MAX_IMAGES
+        }
+        _ => true,
+    });
 }
 
 fn format(name: &str) -> u32 {
@@ -38,22 +59,42 @@ fn format(name: &str) -> u32 {
 /// WM_CLIPBOARDUPDATE: keeps the new text, unless the copying app asked clipboard history not to keep it.
 pub unsafe fn on_update(bar: HWND) {
     let private = ["ExcludeClipboardContentFromMonitorProcessing", "CanIncludeInClipboardHistory", "Clipboard Viewer Ignore"].iter().any(|f| IsClipboardFormatAvailable(format(f)) != 0);
-    if private || IsClipboardFormatAvailable(CF_UNICODETEXT) == 0 || OpenClipboard(bar) == 0 {
+    let text = IsClipboardFormatAvailable(CF_UNICODETEXT) != 0;
+    if private || (!text && IsClipboardFormatAvailable(CF_DIB) == 0) || OpenClipboard(bar) == 0 {
+        return;
+    }
+    let mut s = None;
+    if !text {
+        // a picture only (a copied cell or web text also brings a bitmap: that case keeps the text)
+        let h = GetClipboardData(CF_DIB);
+        if !h.is_null() {
+            let n = GlobalSize(h as _);
+            let p = GlobalLock(h as _) as *const u8;
+            if !p.is_null() && n > 0 && n <= MAX_IMAGE_BYTES {
+                s = Some(Entry::Image(std::rc::Rc::new(std::slice::from_raw_parts(p, n).to_vec())));
+            }
+            if !p.is_null() {
+                GlobalUnlock(h as _);
+            }
+        }
+        CloseClipboard();
+        if let Some(e) = s {
+            HIST.with_borrow_mut(|v| push(v, e));
+        }
         return;
     }
     let h = GetClipboardData(CF_UNICODETEXT);
-    let mut s = None;
     if !h.is_null() {
         let p = GlobalLock(h as _) as *const u16;
         if !p.is_null() {
             let n = (0..GlobalSize(h as _) / 2).take_while(|&i| *p.add(i) != 0).count();
-            s = Some(String::from_utf16_lossy(std::slice::from_raw_parts(p, n)));
+            s = Some(Entry::Text(String::from_utf16_lossy(std::slice::from_raw_parts(p, n))));
             GlobalUnlock(h as _);
         }
     }
     CloseClipboard();
-    if let Some(s) = s {
-        HIST.with_borrow_mut(|v| push(v, s));
+    if let Some(e) = s {
+        HIST.with_borrow_mut(|v| push(v, e));
     }
 }
 
@@ -79,6 +120,33 @@ unsafe fn set_text(bar: HWND, s: &str) -> bool {
     ok
 }
 
+unsafe fn set_image(bar: HWND, b: &[u8]) -> bool {
+    let g = GlobalAlloc(GMEM_MOVEABLE, b.len());
+    if g.is_null() {
+        return false;
+    }
+    let p = GlobalLock(g) as *mut u8;
+    std::ptr::copy_nonoverlapping(b.as_ptr(), p, b.len());
+    GlobalUnlock(g);
+    if OpenClipboard(bar) == 0 {
+        GlobalFree(g);
+        return false;
+    }
+    EmptyClipboard();
+    let ok = !SetClipboardData(CF_DIB, g as _).is_null();
+    CloseClipboard();
+    if !ok {
+        GlobalFree(g);
+    }
+    ok
+}
+
+/// The menu line of a picture: its size, from the BITMAPINFOHEADER (width, height, bit count).
+fn image_label(b: &[u8]) -> String {
+    let rd = |o: usize| b.get(o..o + 4).map(|x| i32::from_le_bytes([x[0], x[1], x[2], x[3]])).unwrap_or(0);
+    format!("{} {}×{}", winrust_common::t!("Картинка", "Image", ja: "画像", pt: "Imagem", zh: "图片", tr: "Görsel"), rd(4), rd(8).abs())
+}
+
 /// One line of the menu: the text on one line, cut to a readable length.
 fn label(s: &str) -> String {
     let one: String = s.split_whitespace().collect::<Vec<_>>().join(" ");
@@ -93,14 +161,21 @@ pub unsafe fn show(bar: HWND, cx: i32) {
         let items = vec![crate::fly::MItem::new(winrust_common::t!("Буфер обмена пуст: скопируйте текст", "The clipboard history is empty: copy some text", ja: "クリップボードの履歴は空です。テキストをコピーしてください", pt: "O histórico da área de transferência está vazio: copie um texto", zh: "剪贴板历史为空：请复制一些文本", tr: "Pano geçmişi boş: biraz metin kopyalayın"))];
         return crate::fly::menu(cx, None, items, |_| {});
     }
-    let mut items: Vec<crate::fly::MItem> = v.iter().map(|s| crate::fly::MItem::new(label(s))).collect();
+    let mut items: Vec<crate::fly::MItem> = v.iter().map(|e| match e {
+        Entry::Text(s) => crate::fly::MItem::new(label(s)),
+        Entry::Image(b) => crate::fly::MItem::new(image_label(b)).thumb(b.clone()),
+    }).collect();
     items.push(crate::fly::MItem::new(winrust_common::t!("Очистить всё", "Clear all", ja: "すべてクリア", pt: "Limpar tudo", zh: "全部清除", tr: "Tümünü temizle")).sep());
     let bar = bar as usize;
     crate::fly::menu(cx, None, items, move |i| {
-        let Some(s) = v.get(i) else {
+        let Some(e) = v.get(i) else {
             return HIST.with_borrow_mut(|h| h.clear());
         };
-        if set_text(bar as HWND, s) && !target.is_null() {
+        let ok = match e {
+            Entry::Text(s) => set_text(bar as HWND, s),
+            Entry::Image(b) => set_image(bar as HWND, b.as_slice()),
+        };
+        if ok && !target.is_null() {
             crate::force_fg(target);
             crate::keys(&[VK_CONTROL, b'V' as u16]);
         }
@@ -113,13 +188,13 @@ mod tests {
     fn history_keeps_newest_first_without_repeats() {
         let mut v = vec![];
         for s in ["a", "b", "a", " ", "c"] {
-            super::push(&mut v, s.to_string());
+            super::push(&mut v, super::Entry::Text(s.to_string()));
         }
-        assert_eq!(v, ["c", "a", "b"]);
+        assert!(v == [super::Entry::Text("c".into()), super::Entry::Text("a".into()), super::Entry::Text("b".into())]);
         for i in 0..40 {
-            super::push(&mut v, i.to_string());
+            super::push(&mut v, super::Entry::Text(i.to_string()));
         }
-        assert_eq!((v.len(), v[0].as_str()), (25, "39"));
+        assert!(v.len() == 25 && v[0] == super::Entry::Text("39".into()));
         assert_eq!(super::label("x\n  y\tz"), "x y z");
         assert!(super::label(&"й".repeat(100)).ends_with('…'));
     }

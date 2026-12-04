@@ -255,11 +255,7 @@ unsafe fn paint(hwnd: HWND) {
                 fill(dc, r, pal().hover, sc(8));
             }
             if i == 0 {
-                let (t, g, cx) = (sc(8), sc(1).max(1), (r.left + r.right) / 2);
-                for (dx, dy) in [(-1, -1), (0, -1), (-1, 0), (0, 0)] {
-                    let (px, py) = (cx + if dx < 0 { -t - g } else { g }, mid + if dy < 0 { -t - g } else { g });
-                    fill(dc, RECT { left: px, top: py, right: px + t, bottom: py + t }, pal().accent, sc(3));
-                }
+                logo::draw(dc, (r.left + r.right) / 2, mid, sc(8), [pal().accent; 4]);
                 continue;
             }
             let ic = match b.pin {

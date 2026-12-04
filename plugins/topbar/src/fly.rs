@@ -1158,6 +1158,7 @@ pub struct MItem {
     pub head: bool,  // a section caption: small dim text, not clickable
     pub beta: bool,  // a red BETA at the right end
     pub swatch: u32, // a colour dot before the label (COLORREF), u32::MAX = none
+    pub thumb: Option<std::rc::Rc<Vec<u8>>>, // a picture (the bytes of a CF_DIB) shown as a preview before the label; the row grows
 }
 
 impl MItem {
@@ -1173,7 +1174,11 @@ impl MItem {
         self
     }
     pub fn new(label: impl Into<String>) -> Self {
-        MItem { icon: null_mut(), label: label.into(), hint: "".into(), on: false, danger: false, sep: false, head: false, beta: false, swatch: u32::MAX }
+        MItem { icon: null_mut(), label: label.into(), hint: "".into(), on: false, danger: false, sep: false, head: false, beta: false, swatch: u32::MAX, thumb: None }
+    }
+    pub fn thumb(mut self, dib: std::rc::Rc<Vec<u8>>) -> Self {
+        self.thumb = Some(dib);
+        self
     }
     pub fn hint(mut self, h: impl Into<std::borrow::Cow<'static, str>>) -> Self {
         self.hint = h.into();
@@ -1203,6 +1208,8 @@ thread_local! {
 const MW: i32 = 272; // the narrowest menu
 thread_local! { static MENU_W: Cell<i32> = const { Cell::new(MW) }; } // width of the menu on screen, logical px: it grows to its longest label
 const MROW: i32 = 38;
+const THUMB_W: i32 = 84; // preview box of a picture row, logical px
+const THUMB_H: i32 = 52;
 const MHEAD_H: i32 = 58;
 
 /// Menu flyout above the bar, centered on screen x `cx`. `pick` gets the index of the chosen item (not called on cancel).
@@ -1237,7 +1244,7 @@ unsafe fn menu_width() -> i32 {
                 1..=2 => sc(20),
                 _ => sc(96),
             };
-            let pad = sc(6 + 14 + 14 + 6 + 8) + hint + if it.icon.is_null() { 0 } else { sc(26) } + if it.swatch != u32::MAX { sc(28) } else { 0 } + if it.on { sc(18) } else { 0 };
+            let pad = sc(6 + 14 + 14 + 6 + 8) + hint + if it.icon.is_null() { 0 } else { sc(26) } + if it.swatch != u32::MAX { sc(28) } else { 0 } + if it.on { sc(18) } else { 0 } + if it.thumb.is_some() { sc(THUMB_W + 12) } else { 0 };
             need = need.max(text_size(dc, f_txt, &it.label).0 + pad);
         }
     });
@@ -1252,6 +1259,33 @@ unsafe fn menu_width() -> i32 {
     logical(need.min(screen)).max(MW)
 }
 
+/// Draws a CF_DIB picture in the preview box at the left of a menu row (fitted, proportions kept, on a faint frame).
+/// Returns how far the label moves right.
+unsafe fn draw_thumb(dc: HDC, dib: &[u8], lx: i32, rc: &RECT) -> i32 {
+    let rd = |o: usize| dib.get(o..o + 4).map(|x| i32::from_le_bytes([x[0], x[1], x[2], x[3]])).unwrap_or(0);
+    let (hdr, bw, bh, bits, comp, used) = (rd(0), rd(4), rd(8).abs(), dib.get(14).copied().unwrap_or(0) as i32, rd(16), rd(32));
+    let adv = sc(THUMB_W + 12);
+    if hdr < 40 || bw <= 0 || bh <= 0 || dib.len() < hdr as usize {
+        return adv;
+    }
+    // the pixels start after the header and the colour table (or the three masks of a BI_BITFIELDS 40-byte header)
+    let table = if used > 0 { used * 4 } else if bits <= 8 { 4 << bits } else { 0 };
+    let masks = if comp == 3 && hdr == 40 { 12 } else { 0 };
+    let off = (hdr + table + masks) as usize;
+    if off >= dib.len() {
+        return adv;
+    }
+    let (bx, by) = (sc(THUMB_W), sc(THUMB_H));
+    let (w, h) = if (bw as i64) * (by as i64) >= (bh as i64) * (bx as i64) { (bx, ((bh as i64 * bx as i64) / bw as i64).max(1) as i32) } else { (((bw as i64 * by as i64) / bh as i64).max(1) as i32, by) };
+    let (x, y) = (lx + (bx - w) / 2, (rc.top + rc.bottom) / 2 - h / 2);
+    fill(dc, RECT { left: x - 1, top: y - 1, right: x + w + 1, bottom: y + h + 1 }, pal().line, 0);
+    let old = SetStretchBltMode(dc, HALFTONE);
+    SetBrushOrgEx(dc, 0, 0, null_mut());
+    StretchDIBits(dc, x, y, w, h, 0, 0, bw, bh, dib.as_ptr().add(off) as _, dib.as_ptr() as _, DIB_RGB_COLORS, SRCCOPY);
+    SetStretchBltMode(dc, old);
+    adv
+}
+
 /// Letters that pick an item of the menu just opened, by its index ("" = none, two letters = typed one after the other).
 pub fn menu_keys(keys: &'static [&'static str]) {
     MKEYS.set((String::new(), keys));
@@ -1262,9 +1296,9 @@ fn menu_rows() -> (Vec<(i32, i32)>, i32) {
     let mut y = if MHEAD.with_borrow(|h| h.is_some()) { MHEAD_H + 9 } else { 6 };
     // a long menu on a small or scaled screen gets lower rows instead of running off it
     let row = MITEMS.with_borrow(|m| {
-        let (heads, seps) = (m.iter().filter(|i| i.head).count() as i32, m.iter().filter(|i| i.sep).count() as i32);
+        let (heads, seps, thumbs) = (m.iter().filter(|i| i.head).count() as i32, m.iter().filter(|i| i.sep).count() as i32, m.iter().filter(|i| i.thumb.is_some()).count() as i32);
         let room = (unsafe { GetSystemMetrics(SM_CYSCREEN) } - bar_h() - sc(24)) * 100 / sc(100).max(1);
-        ((room - y - 6 - 28 * heads - 9 * seps) / (m.len() as i32 - heads).max(1)).clamp(22, MROW)
+        ((room - y - 6 - 28 * heads - 9 * seps - (THUMB_H + 12) * thumbs) / (m.len() as i32 - heads - thumbs).max(1)).clamp(22, MROW)
     });
     let rows = MITEMS.with_borrow(|m| {
         m.iter()
@@ -1272,7 +1306,7 @@ fn menu_rows() -> (Vec<(i32, i32)>, i32) {
                 if it.sep {
                     y += 9;
                 }
-                let h = if it.head { 28 } else { row };
+                let h = if it.head { 28 } else if it.thumb.is_some() { THUMB_H + 12 } else { row };
                 y += h;
                 (y - h, y)
             })
@@ -2312,6 +2346,9 @@ unsafe fn paint(hw: HWND, k: Kind) {
                     if !it.icon.is_null() {
                         DrawIconEx(dc, lx, (rc.top + rc.bottom) / 2 - sc(8), it.icon, sc(16), sc(16), 0, null_mut(), DI_NORMAL);
                         lx += sc(26);
+                    }
+                    if let Some(dib) = &it.thumb {
+                        lx += draw_thumb(dc, dib, lx, rc);
                     }
                     if it.swatch != u32::MAX {
                         let (cy, d) = ((rc.top + rc.bottom) / 2, sc(9));

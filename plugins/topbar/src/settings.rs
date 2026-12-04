@@ -184,6 +184,28 @@ fn toggle(o: Opt) {
     crate::set_opt(o, (crate::opt(o) == 0) as u32);
 }
 
+/// The picture on the Start button: one row per model, the one in use ticked.
+pub(crate) unsafe fn logo_page() {
+    let cur = logo::model();
+    let mut items = vec![back(), fly::MItem::head(t!("Значок кнопки Пуск", "Start logo", ja: "スタート ロゴ", pt: "Logotipo do Iniciar", zh: "开始按钮图标", tr: "Başlat logosu")).sep()];
+    items.extend(logo::names().iter().enumerate().map(|(i, n)| fly::MItem::new(*n).on(i == cur)));
+    gear_page("\u{E8A9}", t!("Значок кнопки Пуск", "Start logo", ja: "スタート ロゴ", pt: "Logotipo do Iniciar", zh: "开始按钮图标", tr: "Başlat logosu"), t!("Как выглядит кнопка Пуск на панели", "How the Start button looks on the bar", tr: "Çubuktaki Başlat düğmesinin görünümü"), items, |i| {
+        if i == 0 {
+            return buttons_page();
+        }
+        if i >= 2 {
+            let m = i - 2;
+            // the own-image row asks for a picture each time; with none picked and none kept it changes nothing
+            if m + 1 < logo::names().len() || unsafe { logo::pick() } || logo::has_own() {
+                crate::set_opt(Opt::StartLogo, m as u32);
+                logo::reload();
+                relook(true);
+            }
+        }
+        logo_page();
+    });
+}
+
 /// Where the buttons sit and which extra buttons the bar shows.
 pub(crate) unsafe fn buttons_page() {
     use i18n::style as st;
@@ -195,6 +217,7 @@ pub(crate) unsafe fn buttons_page() {
         fly::MItem::head(t!("Кнопка Пуск", "Start button", ja: "スタート ボタン", pt: "Botão Iniciar", zh: "开始按钮", tr: "Başlat düğmesi")),
         fly::MItem::new(t!("Вместе с кнопками программ", "With the app buttons", ja: "アプリのボタンと一緒", pt: "Junto com os botões dos aplicativos", zh: "与应用按钮在一起", tr: "Uygulama düğmeleriyle birlikte")).on(!st::start_left()),
         fly::MItem::new(t!("Отдельно, в самом углу", "On its own, in the corner", ja: "単独で隅に配置", pt: "Sozinho, no canto", zh: "单独放在角落", tr: "Tek başına, köşede")).on(st::start_left()),
+        fly::MItem::new(t!("Значок кнопки Пуск…", "Start logo…", ja: "スタート ロゴ…", pt: "Logotipo do Iniciar…", zh: "开始按钮图标…", tr: "Başlat logosu…")).hint(logo::names()[logo::model()]),
         fly::MItem::new(t!("Перед поиском и задачами", "Before Search and Task View", ja: "検索とタスク ビューの前", pt: "Antes da Pesquisa e da Visão de Tarefas", zh: "在搜索和任务视图之前", tr: "Arama ve Görev Görünümü'nden önce")).on(crate::opt(Opt::StartFirst) != 0),
         fly::MItem::head(t!("Ещё", "Extra", ja: "その他", pt: "Extras", zh: "其他", tr: "Ekstra")),
         fly::MItem::new(t!("Кнопки перезагрузки и выключения", "Restart and shut down buttons", ja: "再起動とシャットダウンのボタン", pt: "Botões de reiniciar e desligar", zh: "重启和关机按钮", tr: "Yeniden başlat ve kapat düğmeleri")).on(crate::power_shown()),
@@ -209,13 +232,14 @@ pub(crate) unsafe fn buttons_page() {
         match i {
             2 | 3 => st::set_align_left(i == 3),
             5 | 6 => st::set_start_left(i == 6),
-            7 => toggle(Opt::StartFirst),
-            9 => crate::set_power_shown(!crate::power_shown()),
-            10 => toggle(Opt::Keyboard),
-            11 => toggle(Opt::NoSearch),
-            12 => toggle(Opt::NoTaskView),
-            13 => toggle(Opt::NoGear),
-            14 => toggle(Opt::SearchPill),
+            7 => return logo_page(),
+            8 => toggle(Opt::StartFirst),
+            10 => crate::set_power_shown(!crate::power_shown()),
+            11 => toggle(Opt::Keyboard),
+            12 => toggle(Opt::NoSearch),
+            13 => toggle(Opt::NoTaskView),
+            14 => toggle(Opt::NoGear),
+            15 => toggle(Opt::SearchPill),
             _ => return style_menu(),
         }
         relook(true);
