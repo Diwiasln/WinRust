@@ -193,9 +193,23 @@ pub fn run_elevated_task() -> bool {
     std::process::Command::new("schtasks").args(["/run", "/tn", "rtaskmgr"]).creation_flags(0x0800_0000).status().is_ok_and(|s| s.success())
 }
 
-/// Стандартное окно «Выполнить» (shell32 ordinal 61 = RunFileDlg). Свой поток: окно крутит модальный цикл до закрытия.
+/// Окно «Выполнить»: режим Run у rs-launcher, а без него стандартное окно (shell32 ordinal 61 = RunFileDlg). Свой поток: окно крутит модальный цикл до закрытия.
 /// `explorer.exe shell:::{...}` не работает, когда оболочка заменена (rust-explorer).
 pub fn run_dialog() {
+    // rs-launcher's own Run mode when it runs (history, completion, the WinRust look): the same message topbar posts for
+    // Win+R (hotkey id 2); else the Windows box below
+    unsafe {
+        use winapi::um::winuser::{AllowSetForegroundWindow, FindWindowW, PostMessageW, WM_HOTKEY};
+        let h = FindWindowW(wide("rs_launcher").as_ptr(), std::ptr::null());
+        if !h.is_null() {
+            let mut pid = 0u32;
+            winapi::um::winuser::GetWindowThreadProcessId(h, &mut pid);
+            AllowSetForegroundWindow(pid); // the card must take the keyboard
+            if PostMessageW(h, WM_HOTKEY, 2, 0) != 0 {
+                return;
+            }
+        }
+    }
     std::thread::spawn(|| unsafe {
         let sh = winapi::um::libloaderapi::LoadLibraryW(wide("shell32.dll").as_ptr());
         if sh.is_null() {
