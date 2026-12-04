@@ -6,20 +6,20 @@ use super::*;
 pub(crate) unsafe fn style_menu() {
     use i18n::style as st;
     let items = vec![
-        fly::MItem::head(t!("Внешний вид", "Look", ja: "外観", pt: "Aparência", zh: "外观")),
-        fly::MItem::new(t!("Тема", "Theme", ja: "テーマ", pt: "Tema", zh: "主题")).hint(style_name(style())).swatch(i18n::style::pal().accent),
-        fly::MItem::new(t!("Цвета и прозрачность", "Colors and transparency", ja: "色と透明度", pt: "Cores e transparência", zh: "颜色与透明度")).hint("›"),
-        fly::MItem::new(t!("Сохранённые виды", "Saved looks", ja: "保存した外観", pt: "Aparências salvas", zh: "已保存的外观")).hint("›"),
-        fly::MItem::new(t!("Язык", "Language", ja: "言語", pt: "Idioma", zh: "语言")).hint(i18n::lang().name()),
-        fly::MItem::head(t!("Панель", "Bar", ja: "バー", pt: "Barra", zh: "任务栏")).sep(),
-        fly::MItem::new(t!("Где панель", "Where the bar is", ja: "バーの位置", pt: "Onde fica a barra", zh: "任务栏位置")).hint(side_name(st::side())),
-        fly::MItem::new(t!("Размер", "Size", ja: "サイズ", pt: "Tamanho", zh: "大小")).hint(format!("{} · {} %", size_name(st::bar_size()), st::icon_size())),
-        fly::MItem::new(t!("Кнопки на панели", "Buttons on the bar", ja: "バーのボタン", pt: "Botões na barra", zh: "任务栏按钮")).hint(if st::align_left() { t!("слева", "left", ja: "左", pt: "à esquerda", zh: "靠左") } else { t!("по центру", "centered", ja: "中央", pt: "no centro", zh: "居中") }),
-        fly::MItem::new(t!("Прятать панель, пока она не нужна", "Hide the bar until needed", ja: "必要なときだけバーを表示", pt: "Esconder a barra até ser necessária", zh: "不用时隐藏任务栏")).on(st::autohide()),
-        fly::MItem::new(t!("Окна и мониторы", "Windows and monitors", ja: "ウィンドウとモニター", pt: "Janelas e monitores", zh: "窗口与显示器")).hint("›"),
-        fly::MItem::new(t!("Сбросить всё по умолчанию…", "Reset everything to defaults…", ja: "すべて初期設定に戻す…", pt: "Restaurar tudo ao padrão…", zh: "将所有设置恢复默认…")).danger().sep(),
+        fly::MItem::head(t!("Внешний вид", "Look", ja: "外観", pt: "Aparência", zh: "外观", tr: "Görünüm")),
+        fly::MItem::new(t!("Тема", "Theme", ja: "テーマ", pt: "Tema", zh: "主题", tr: "Tema")).hint(style_name(style())).swatch(i18n::style::pal().accent),
+        fly::MItem::new(t!("Цвета и прозрачность", "Colors and transparency", ja: "色と透明度", pt: "Cores e transparência", zh: "颜色与透明度", tr: "Renkler ve saydamlık")).hint("›"),
+        fly::MItem::new(t!("Сохранённые виды", "Saved looks", ja: "保存した外観", pt: "Aparências salvas", zh: "已保存的外观", tr: "Kayıtlı görünümler")).hint("›"),
+        fly::MItem::new(t!("Язык", "Language", ja: "言語", pt: "Idioma", zh: "语言", tr: "Dil")).hint(i18n::lang().name()),
+        fly::MItem::head(t!("Панель", "Bar", ja: "バー", pt: "Barra", zh: "任务栏", tr: "Çubuk")).sep(),
+        fly::MItem::new(t!("Где панель", "Where the bar is", ja: "バーの位置", pt: "Onde fica a barra", zh: "任务栏位置", tr: "Çubuğun yeri")).hint(side_name(st::side())),
+        fly::MItem::new(t!("Размер", "Size", ja: "サイズ", pt: "Tamanho", zh: "大小", tr: "Boyut")).hint(format!("{} · {} %", size_name(st::bar_size()), st::icon_size())),
+        fly::MItem::new(t!("Кнопки на панели", "Buttons on the bar", ja: "バーのボタン", pt: "Botões na barra", zh: "任务栏按钮", tr: "Çubuktaki düğmeler")).hint(if st::align_left() { t!("слева", "left", ja: "左", pt: "à esquerda", zh: "靠左", tr: "sol") } else { t!("по центру", "centered", ja: "中央", pt: "no centro", zh: "居中", tr: "ortalı") }),
+        fly::MItem::new(t!("Прятать панель, пока она не нужна", "Hide the bar until needed", ja: "必要なときだけバーを表示", pt: "Esconder a barra até ser necessária", zh: "不用时隐藏任务栏", tr: "Gerekene kadar çubuğu gizle")).on(st::autohide()),
+        fly::MItem::new(t!("Окна и мониторы", "Windows and monitors", ja: "ウィンドウとモニター", pt: "Janelas e monitores", zh: "窗口与显示器", tr: "Pencereler ve monitörler")).hint("›"),
+        fly::MItem::new(t!("Сбросить всё по умолчанию…", "Reset everything to defaults…", ja: "すべて初期設定に戻す…", pt: "Restaurar tudo ao padrão…", zh: "将所有设置恢复默认…", tr: "Her şeyi varsayılana sıfırla…")).danger().sep(),
     ];
-    gear_page("\u{E713}", t!("Настройки панели", "Bar settings", ja: "バーの設定", pt: "Configurações da barra", zh: "任务栏设置"), t!("Вид панели и программ WinRust", "Look of the bar and the WinRust programs", ja: "バーと WinRust プログラムの外観", pt: "Aparência da barra e dos programas da WinRust", zh: "任务栏与 WinRust 程序的外观"), items, |i| match i {
+    gear_page("\u{E713}", t!("Настройки панели", "Bar settings", ja: "バーの設定", pt: "Configurações da barra", zh: "任务栏设置", tr: "Çubuk ayarları"), t!("Вид панели и программ WinRust", "Look of the bar and the WinRust programs", ja: "バーと WinRust プログラムの外観", pt: "Aparência da barra e dos programas da WinRust", zh: "任务栏与 WinRust 程序的外观", tr: "Çubuğun ve WinRust programlarının görünümü"), items, |i| match i {
         1 => theme_page(),
         2 => colors_page(),
         3 => templates_page(),
@@ -45,18 +45,18 @@ pub(crate) unsafe fn gear_page(glyph: &'static str, title: &str, sub: &str, item
 }
 
 pub(crate) fn back() -> fly::MItem {
-    fly::MItem::new(t!("‹   Назад", "‹   Back", ja: "‹   戻る", pt: "‹   Voltar", zh: "‹   返回"))
+    fly::MItem::new(t!("‹   Назад", "‹   Back", ja: "‹   戻る", pt: "‹   Voltar", zh: "‹   返回", tr: "‹   Geri"))
 }
 
 pub(crate) fn style_name(s: i18n::style::Style) -> &'static str {
     use i18n::style::Style::*;
     match s {
-        Normal => t!("Обычный", "Normal", ja: "通常", pt: "Normal", zh: "正常"),
-        Terminal => t!("Терминал", "Terminal", ja: "ターミナル", pt: "Terminal", zh: "终端"),
-        Dock => t!("Плавающий док", "Floating dock", ja: "フローティング ドック", pt: "Dock flutuante", zh: "悬浮停靠"),
-        Tiling => t!("Тайлинг", "Tiling", ja: "タイル表示", pt: "Lado a lado", zh: "平铺"),
-        Road => t!("Белая дорога", "White road", ja: "白い道", pt: "Estrada branca", zh: "白色道路"),
-        Ruby => t!("Рубин", "Ruby", ja: "ルビー", pt: "Rubi", zh: "红宝石"),
+        Normal => t!("Обычный", "Normal", ja: "通常", pt: "Normal", zh: "正常", tr: "Normal"),
+        Terminal => t!("Терминал", "Terminal", ja: "ターミナル", pt: "Terminal", zh: "终端", tr: "Terminal"),
+        Dock => t!("Плавающий док", "Floating dock", ja: "フローティング ドック", pt: "Dock flutuante", zh: "悬浮停靠", tr: "Yüzen dock"),
+        Tiling => t!("Тайлинг", "Tiling", ja: "タイル表示", pt: "Lado a lado", zh: "平铺", tr: "Döşeme"),
+        Road => t!("Белая дорога", "White road", ja: "白い道", pt: "Estrada branca", zh: "白色道路", tr: "Beyaz yol"),
+        Ruby => t!("Рубин", "Ruby", ja: "ルビー", pt: "Rubi", zh: "红宝石", tr: "Yakut"),
         Win98 => "Windows 98",
         Win7 => "Windows 7",
     }
@@ -81,7 +81,7 @@ pub(crate) unsafe fn language_page() {
         let it = fly::MItem::new(l.name()).on(l == i18n::lang());
         items.push(if k == 0 { it.sep() } else { it });
     }
-    gear_page("\u{E774}", t!("Язык", "Language", ja: "言語", pt: "Idioma", zh: "语言"), t!("Язык всех программ WinRust", "The language of every WinRust program", ja: "すべての WinRust プログラムの言語", pt: "O idioma de todos os programas da WinRust", zh: "所有 WinRust 程序的语言"), items, move |i| {
+    gear_page("\u{E774}", t!("Язык", "Language", ja: "言語", pt: "Idioma", zh: "语言", tr: "Dil"), t!("Язык всех программ WinRust", "The language of every WinRust program", ja: "すべての WinRust プログラムの言語", pt: "O idioma de todos os programas da WinRust", zh: "所有 WinRust 程序的语言", tr: "Her WinRust programının dili"), items, move |i| {
         let Some(&l) = i.checked_sub(1).and_then(|k| [En, Ru, Ja, Pt, Zh].get(k)) else { return style_menu() };
         i18n::set_lang(l);
         InvalidateRect(BAR.load(Relaxed) as HWND, null(), 0);
@@ -95,7 +95,7 @@ pub(crate) unsafe fn theme_page() {
         let it = fly::MItem::new(style_name(s)).swatch(i18n::style::PALS[k].accent).on(s == style()).beta(s.beta());
         items.push(if k == 0 { it.sep() } else { it });
     }
-    gear_page("\u{E790}", t!("Тема", "Theme", ja: "テーマ", pt: "Tema", zh: "主题"), t!("Готовый вид панели и окон", "A ready-made look for the bar and windows", ja: "バーとウィンドウのできあいの外観", pt: "Uma aparência pronta para a barra e as janelas", zh: "任务栏和窗口的现成外观"), items, |i| {
+    gear_page("\u{E790}", t!("Тема", "Theme", ja: "テーマ", pt: "Tema", zh: "主题", tr: "Tema"), t!("Готовый вид панели и окон", "A ready-made look for the bar and windows", ja: "バーとウィンドウのできあいの外観", pt: "Uma aparência pronta para a barra e as janelas", zh: "任务栏和窗口的现成外观", tr: "Çubuk ve pencereler için hazır bir görünüm"), items, |i| {
         let Some(&s) = i.checked_sub(1).and_then(|k| i18n::style::ALL.get(k)) else { return style_menu() };
         i18n::style::set_style(s);
         relook(false);
@@ -106,18 +106,18 @@ pub(crate) unsafe fn theme_page() {
 pub(crate) fn side_name(s: i18n::style::Side) -> &'static str {
     use i18n::style::Side::*;
     match s {
-        Bottom => t!("Снизу", "Bottom", ja: "下", pt: "Embaixo", zh: "底部"),
-        Top => t!("Сверху", "Top", ja: "上", pt: "Em cima", zh: "顶部"),
-        Left => t!("Слева", "Left", ja: "左", pt: "Esquerda", zh: "左侧"),
-        Right => t!("Справа", "Right", ja: "右", pt: "Direita", zh: "右侧"),
+        Bottom => t!("Снизу", "Bottom", ja: "下", pt: "Embaixo", zh: "底部", tr: "Alt"),
+        Top => t!("Сверху", "Top", ja: "上", pt: "Em cima", zh: "顶部", tr: "Üst"),
+        Left => t!("Слева", "Left", ja: "左", pt: "Esquerda", zh: "左侧", tr: "Sol"),
+        Right => t!("Справа", "Right", ja: "右", pt: "Direita", zh: "右侧", tr: "Sağ"),
     }
 }
 
 pub(crate) fn size_name(n: u8) -> &'static str {
     match n {
-        0 => t!("Маленькая", "Small", ja: "小", pt: "Pequena", zh: "小"),
-        2 => t!("Большая", "Large", ja: "大", pt: "Grande", zh: "大"),
-        _ => t!("Обычная", "Normal", ja: "通常", pt: "Normal", zh: "正常"),
+        0 => t!("Маленькая", "Small", ja: "小", pt: "Pequena", zh: "小", tr: "Küçük"),
+        2 => t!("Большая", "Large", ja: "大", pt: "Grande", zh: "大", tr: "Büyük"),
+        _ => t!("Обычная", "Normal", ja: "通常", pt: "Normal", zh: "正常", tr: "Normal"),
     }
 }
 
@@ -131,10 +131,10 @@ pub(crate) unsafe fn side_page() {
         let it = fly::MItem::new(side_name(s)).on(st::side() == s);
         items.push(if k == 0 { it.sep() } else { it });
     }
-    items.push(fly::MItem::head(t!("Прятать, если включено, через", "When hiding is on, hide after", ja: "自動的に隠すまでの時間", pt: "Com ocultação ativa, esconder após", zh: "启用隐藏时，延迟")));
+    items.push(fly::MItem::head(t!("Прятать, если включено, через", "When hiding is on, hide after", ja: "自動的に隠すまでの時間", pt: "Com ocultação ativa, esconder após", zh: "启用隐藏时，延迟", tr: "Gizleme açıkken şu süre sonra gizle")));
     let now = match crate::opt(Opt::HideDelay) { 0 => 2000, v => v };
-    items.extend(DELAYS.iter().map(|&ms| fly::MItem::new(tf!("{} с", "{} s", ja: "{} 秒", pt: "{} s", zh: "{} 秒", ms as f32 / 1000.0)).on(now == ms)));
-    gear_page("\u{E8A1}", t!("Где панель", "Where the bar is", ja: "バーの位置", pt: "Onde fica a barra", zh: "任务栏位置"), t!("У какого края экрана", "Which edge of the screen", ja: "画面のどの端に置くか", pt: "Em qual borda da tela", zh: "位于屏幕哪一边"), items, |i| {
+    items.extend(DELAYS.iter().map(|&ms| fly::MItem::new(tf!("{} с", "{} s", ja: "{} 秒", pt: "{} s", zh: "{} 秒", tr: "{} sn", ms as f32 / 1000.0)).on(now == ms)));
+    gear_page("\u{E8A1}", t!("Где панель", "Where the bar is", ja: "バーの位置", pt: "Onde fica a barra", zh: "任务栏位置", tr: "Çubuğun yeri"), t!("У какого края экрана", "Which edge of the screen", ja: "画面のどの端に置くか", pt: "Em qual borda da tela", zh: "位于屏幕哪一边", tr: "Ekranın hangi kenarı"), items, |i| {
         if let Some(&ms) = i.checked_sub(2 + SIDES.len()).and_then(|k| DELAYS.get(k)) {
             crate::set_opt(Opt::HideDelay, if ms == 2000 { 0 } else { ms });
             return side_page();
@@ -151,14 +151,14 @@ pub(crate) unsafe fn size_page() {
     use i18n::style as st;
     const ICONS: [u8; 6] = [50, 60, 70, 80, 90, 100];
     const TEXT: [u32; 4] = [85, 100, 110, 125];
-    let mut items = vec![back(), fly::MItem::head(t!("Панель", "Bar", ja: "バー", pt: "Barra", zh: "任务栏")).sep()];
+    let mut items = vec![back(), fly::MItem::head(t!("Панель", "Bar", ja: "バー", pt: "Barra", zh: "任务栏", tr: "Çubuk")).sep()];
     items.extend((0..3u8).map(|n| fly::MItem::new(size_name(n)).on(st::bar_size() == n)));
-    items.push(fly::MItem::head(t!("Значки", "Icons", ja: "アイコン", pt: "Ícones", zh: "图标")));
+    items.push(fly::MItem::head(t!("Значки", "Icons", ja: "アイコン", pt: "Ícones", zh: "图标", tr: "Simgeler")));
     items.extend(ICONS.iter().map(|&v| fly::MItem::new(format!("{v} %")).on(st::icon_size() == v)));
-    items.push(fly::MItem::head(t!("Текст", "Text", ja: "文字", pt: "Texto", zh: "文字")));
+    items.push(fly::MItem::head(t!("Текст", "Text", ja: "文字", pt: "Texto", zh: "文字", tr: "Metin")));
     let now = match crate::opt(Opt::FontPct) { 0 => 100, p => p };
     items.extend(TEXT.iter().map(|&v| fly::MItem::new(format!("{v} %")).on(now == v)));
-    gear_page("\u{E740}", t!("Размер", "Size", ja: "サイズ", pt: "Tamanho", zh: "大小"), t!("Толщина панели и размер значков", "How thick the bar is and how big its icons are", ja: "バーの太さとアイコンの大きさ", pt: "Espessura da barra e tamanho dos ícones", zh: "任务栏粗细与图标大小"), items, |i| {
+    gear_page("\u{E740}", t!("Размер", "Size", ja: "サイズ", pt: "Tamanho", zh: "大小", tr: "Boyut"), t!("Толщина панели и размер значков", "How thick the bar is and how big its icons are", ja: "バーの太さとアイコンの大きさ", pt: "Espessura da barra e tamanho dos ícones", zh: "任务栏粗细与图标大小", tr: "Çubuğun kalınlığı ve simgelerinin boyutu"), items, |i| {
         match i {
             2..=4 => {
                 st::set_bar_size((i - 2) as u8);
@@ -189,23 +189,23 @@ pub(crate) unsafe fn buttons_page() {
     use i18n::style as st;
     let items = vec![
         back(),
-        fly::MItem::head(t!("Кнопки программ", "App buttons", ja: "アプリのボタン", pt: "Botões dos aplicativos", zh: "应用按钮")).sep(),
-        fly::MItem::new(t!("По центру, как в Windows 11", "Centered, like Windows 11", ja: "中央 (Windows 11 風)", pt: "No centro, como no Windows 11", zh: "居中，如同 Windows 11")).on(!st::align_left()),
-        fly::MItem::new(t!("Слева, как в Windows 10", "On the left, like Windows 10", ja: "左 (Windows 10 風)", pt: "À esquerda, como no Windows 10", zh: "靠左，如同 Windows 10")).on(st::align_left()),
-        fly::MItem::head(t!("Кнопка Пуск", "Start button", ja: "スタート ボタン", pt: "Botão Iniciar", zh: "开始按钮")),
-        fly::MItem::new(t!("Вместе с кнопками программ", "With the app buttons", ja: "アプリのボタンと一緒", pt: "Junto com os botões dos aplicativos", zh: "与应用按钮在一起")).on(!st::start_left()),
-        fly::MItem::new(t!("Отдельно, в самом углу", "On its own, in the corner", ja: "単独で隅に配置", pt: "Sozinho, no canto", zh: "单独放在角落")).on(st::start_left()),
-        fly::MItem::new(t!("Перед поиском и задачами", "Before Search and Task View", ja: "検索とタスク ビューの前", pt: "Antes da Pesquisa e da Visão de Tarefas", zh: "在搜索和任务视图之前")).on(crate::opt(Opt::StartFirst) != 0),
-        fly::MItem::head(t!("Ещё", "Extra", ja: "その他", pt: "Extras", zh: "其他")),
-        fly::MItem::new(t!("Кнопки перезагрузки и выключения", "Restart and shut down buttons", ja: "再起動とシャットダウンのボタン", pt: "Botões de reiniciar e desligar", zh: "重启和关机按钮")).on(crate::power_shown()),
-        fly::MItem::new(t!("Сенсорная клавиатура", "Touch keyboard", ja: "タッチ キーボード", pt: "Teclado virtual", zh: "触摸键盘")).on(crate::opt(Opt::Keyboard) != 0),
-        fly::MItem::new(t!("Поиск", "Search", ja: "検索", pt: "Pesquisa", zh: "搜索")).on(crate::opt(Opt::NoSearch) == 0),
-        fly::MItem::new(t!("Представление задач", "Task View", ja: "タスク ビュー", pt: "Visão de Tarefas", zh: "任务视图")).on(crate::opt(Opt::NoTaskView) == 0),
+        fly::MItem::head(t!("Кнопки программ", "App buttons", ja: "アプリのボタン", pt: "Botões dos aplicativos", zh: "应用按钮", tr: "Uygulama düğmeleri")).sep(),
+        fly::MItem::new(t!("По центру, как в Windows 11", "Centered, like Windows 11", ja: "中央 (Windows 11 風)", pt: "No centro, como no Windows 11", zh: "居中，如同 Windows 11", tr: "Ortalı, Windows 11 gibi")).on(!st::align_left()),
+        fly::MItem::new(t!("Слева, как в Windows 10", "On the left, like Windows 10", ja: "左 (Windows 10 風)", pt: "À esquerda, como no Windows 10", zh: "靠左，如同 Windows 10", tr: "Solda, Windows 10 gibi")).on(st::align_left()),
+        fly::MItem::head(t!("Кнопка Пуск", "Start button", ja: "スタート ボタン", pt: "Botão Iniciar", zh: "开始按钮", tr: "Başlat düğmesi")),
+        fly::MItem::new(t!("Вместе с кнопками программ", "With the app buttons", ja: "アプリのボタンと一緒", pt: "Junto com os botões dos aplicativos", zh: "与应用按钮在一起", tr: "Uygulama düğmeleriyle birlikte")).on(!st::start_left()),
+        fly::MItem::new(t!("Отдельно, в самом углу", "On its own, in the corner", ja: "単独で隅に配置", pt: "Sozinho, no canto", zh: "单独放在角落", tr: "Tek başına, köşede")).on(st::start_left()),
+        fly::MItem::new(t!("Перед поиском и задачами", "Before Search and Task View", ja: "検索とタスク ビューの前", pt: "Antes da Pesquisa e da Visão de Tarefas", zh: "在搜索和任务视图之前", tr: "Arama ve Görev Görünümü'nden önce")).on(crate::opt(Opt::StartFirst) != 0),
+        fly::MItem::head(t!("Ещё", "Extra", ja: "その他", pt: "Extras", zh: "其他", tr: "Ekstra")),
+        fly::MItem::new(t!("Кнопки перезагрузки и выключения", "Restart and shut down buttons", ja: "再起動とシャットダウンのボタン", pt: "Botões de reiniciar e desligar", zh: "重启和关机按钮", tr: "Yeniden başlat ve kapat düğmeleri")).on(crate::power_shown()),
+        fly::MItem::new(t!("Сенсорная клавиатура", "Touch keyboard", ja: "タッチ キーボード", pt: "Teclado virtual", zh: "触摸键盘", tr: "Dokunmatik klavye")).on(crate::opt(Opt::Keyboard) != 0),
+        fly::MItem::new(t!("Поиск", "Search", ja: "検索", pt: "Pesquisa", zh: "搜索", tr: "Ara")).on(crate::opt(Opt::NoSearch) == 0),
+        fly::MItem::new(t!("Представление задач", "Task View", ja: "タスク ビュー", pt: "Visão de Tarefas", zh: "任务视图", tr: "Görev Görünümü")).on(crate::opt(Opt::NoTaskView) == 0),
         // the settings stay one right click on the bar away
-        fly::MItem::new(t!("Шестерёнка", "Settings gear", ja: "設定の歯車", pt: "Engrenagem", zh: "设置齿轮")).hint(t!("есть по ПКМ", "also on right-click", ja: "右クリックでも可", pt: "também no botão direito", zh: "右键也可打开")).on(crate::opt(Opt::NoGear) == 0),
-        fly::MItem::new(t!("Широкое поле поиска", "Wide search field", ja: "幅の広い検索ボックス", pt: "Campo de pesquisa largo", zh: "宽搜索框")).on(crate::opt(Opt::SearchPill) != 0),
+        fly::MItem::new(t!("Шестерёнка", "Settings gear", ja: "設定の歯車", pt: "Engrenagem", zh: "设置齿轮", tr: "Ayarlar dişlisi")).hint(t!("есть по ПКМ", "also on right-click", ja: "右クリックでも可", pt: "também no botão direito", zh: "右键也可打开", tr: "sağ tıkla da açılır")).on(crate::opt(Opt::NoGear) == 0),
+        fly::MItem::new(t!("Широкое поле поиска", "Wide search field", ja: "幅の広い検索ボックス", pt: "Campo de pesquisa largo", zh: "宽搜索框", tr: "Geniş arama alanı")).on(crate::opt(Opt::SearchPill) != 0),
     ];
-    gear_page("\u{E8A9}", t!("Кнопки на панели", "Buttons on the bar", ja: "バーのボタン", pt: "Botões na barra", zh: "任务栏按钮"), t!("Где они стоят и какие видны", "Where they sit and which are shown", ja: "ボタンの位置と表示するもの", pt: "Onde ficam e quais aparecem", zh: "按钮的位置以及显示哪些"), items, |i| {
+    gear_page("\u{E8A9}", t!("Кнопки на панели", "Buttons on the bar", ja: "バーのボタン", pt: "Botões na barra", zh: "任务栏按钮", tr: "Çubuktaki düğmeler"), t!("Где они стоят и какие видны", "Where they sit and which are shown", ja: "ボタンの位置と表示するもの", pt: "Onde ficam e quais aparecem", zh: "按钮的位置以及显示哪些", tr: "Nerede durdukları ve hangilerinin gösterileceği"), items, |i| {
         match i {
             2 | 3 => st::set_align_left(i == 3),
             5 | 6 => st::set_start_left(i == 6),
@@ -228,18 +228,18 @@ pub(crate) unsafe fn windows_page() {
     use i18n::style as st;
     let items = vec![
         back(),
-        fly::MItem::head(t!("Окна", "Windows", ja: "ウィンドウ", pt: "Janelas", zh: "窗口")).sep(),
-        fly::MItem::new(t!("Прилипают к краям экрана и друг к другу", "Snap to screen edges and to each other", ja: "画面の端やほかのウィンドウに吸着", pt: "Grudam nas bordas da tela e umas nas outras", zh: "吸附到屏幕边缘和其他窗口")).on(crate::stick()),
-        fly::MItem::new(t!("Разложить открытые окна плиткой", "Tile the open windows", ja: "開いているウィンドウを並べて表示", pt: "Organizar as janelas abertas lado a lado", zh: "平铺打开的窗口")).hint("Ctrl+Alt+T"),
-        fly::MItem::head(t!("Несколько мониторов", "Several monitors", ja: "複数のモニター", pt: "Vários monitores", zh: "多显示器")),
-        fly::MItem::new(t!("Панель на каждом мониторе", "A bar on every monitor", ja: "すべてのモニターにバー", pt: "Uma barra em cada monitor", zh: "每个显示器都有任务栏")).on(second::enabled()),
-        fly::MItem::new(t!("Alt+Tab показывает окна только своего монитора", "Alt+Tab shows only the windows of its monitor", ja: "Alt+Tab はそのモニターのウィンドウだけを表示", pt: "Alt+Tab mostra só as janelas do próprio monitor", zh: "Alt+Tab 只显示本显示器上的窗口")).on(st::alttab_per_monitor()),
-        fly::MItem::new(t!("Крупные карточки Alt+Tab", "Large Alt+Tab cards", ja: "Alt+Tab のカードを大きく", pt: "Cartões grandes no Alt+Tab", zh: "Alt+Tab 大卡片")).on(crate::opt(Opt::BigAltTab) != 0),
-        fly::MItem::new(t!("Каждая панель показывает окна своего монитора", "Each bar shows only the windows of its monitor", ja: "各バーに自分のモニターのウィンドウだけを表示", pt: "Cada barra mostra só as janelas do próprio monitor", zh: "每个任务栏只显示本显示器上的窗口")).on(crate::opt(Opt::PerMonitor) != 0),
-        fly::MItem::head(t!("Уведомления", "Notifications", ja: "通知", pt: "Notificações", zh: "通知")),
-        fly::MItem::new(t!("Всплывают у часов (без Проводника)", "Pop up by the clock (without Explorer)", ja: "時計のそばに表示 (エクスプローラーなし)", pt: "Aparecem perto do relógio (sem o Explorer)", zh: "在时钟旁弹出（无资源管理器时）")).on(crate::opt(Opt::NoToasts) == 0),
+        fly::MItem::head(t!("Окна", "Windows", ja: "ウィンドウ", pt: "Janelas", zh: "窗口", tr: "Pencereler")).sep(),
+        fly::MItem::new(t!("Прилипают к краям экрана и друг к другу", "Snap to screen edges and to each other", ja: "画面の端やほかのウィンドウに吸着", pt: "Grudam nas bordas da tela e umas nas outras", zh: "吸附到屏幕边缘和其他窗口", tr: "Ekran kenarlarına ve birbirine yapış")).on(crate::stick()),
+        fly::MItem::new(t!("Разложить открытые окна плиткой", "Tile the open windows", ja: "開いているウィンドウを並べて表示", pt: "Organizar as janelas abertas lado a lado", zh: "平铺打开的窗口", tr: "Açık pencereleri döşe")).hint("Ctrl+Alt+T"),
+        fly::MItem::head(t!("Несколько мониторов", "Several monitors", ja: "複数のモニター", pt: "Vários monitores", zh: "多显示器", tr: "Birden çok monitör")),
+        fly::MItem::new(t!("Панель на каждом мониторе", "A bar on every monitor", ja: "すべてのモニターにバー", pt: "Uma barra em cada monitor", zh: "每个显示器都有任务栏", tr: "Her monitörde bir çubuk")).on(second::enabled()),
+        fly::MItem::new(t!("Alt+Tab показывает окна только своего монитора", "Alt+Tab shows only the windows of its monitor", ja: "Alt+Tab はそのモニターのウィンドウだけを表示", pt: "Alt+Tab mostra só as janelas do próprio monitor", zh: "Alt+Tab 只显示本显示器上的窗口", tr: "Alt+Tab yalnızca kendi monitörünün pencerelerini gösterir")).on(st::alttab_per_monitor()),
+        fly::MItem::new(t!("Крупные карточки Alt+Tab", "Large Alt+Tab cards", ja: "Alt+Tab のカードを大きく", pt: "Cartões grandes no Alt+Tab", zh: "Alt+Tab 大卡片", tr: "Büyük Alt+Tab kartları")).on(crate::opt(Opt::BigAltTab) != 0),
+        fly::MItem::new(t!("Каждая панель показывает окна своего монитора", "Each bar shows only the windows of its monitor", ja: "各バーに自分のモニターのウィンドウだけを表示", pt: "Cada barra mostra só as janelas do próprio monitor", zh: "每个任务栏只显示本显示器上的窗口", tr: "Her çubuk yalnızca kendi monitörünün pencerelerini gösterir")).on(crate::opt(Opt::PerMonitor) != 0),
+        fly::MItem::head(t!("Уведомления", "Notifications", ja: "通知", pt: "Notificações", zh: "通知", tr: "Bildirimler")),
+        fly::MItem::new(t!("Всплывают у часов (без Проводника)", "Pop up by the clock (without Explorer)", ja: "時計のそばに表示 (エクスプローラーなし)", pt: "Aparecem perto do relógio (sem o Explorer)", zh: "在时钟旁弹出（无资源管理器时）", tr: "Saatin yanında açıl (Explorer olmadan)")).on(crate::opt(Opt::NoToasts) == 0),
     ];
-    gear_page("\u{E7F4}", t!("Окна и мониторы", "Windows and monitors", ja: "ウィンドウとモニター", pt: "Janelas e monitores", zh: "窗口与显示器"), t!("Как ведут себя окна", "How windows behave", ja: "ウィンドウの動作", pt: "Como as janelas se comportam", zh: "窗口的行为"), items, |i| {
+    gear_page("\u{E7F4}", t!("Окна и мониторы", "Windows and monitors", ja: "ウィンドウとモニター", pt: "Janelas e monitores", zh: "窗口与显示器", tr: "Pencereler ve monitörler"), t!("Как ведут себя окна", "How windows behave", ja: "ウィンドウの動作", pt: "Como as janelas se comportam", zh: "窗口的行为", tr: "Pencerelerin davranışı"), items, |i| {
         match i {
             2 => crate::set_stick(!crate::stick()),
             3 => return tile_windows(), // an action: the menu closes so the windows can be seen
@@ -263,15 +263,11 @@ pub(crate) unsafe fn windows_page() {
 
 /// Bar transparency from the colours page (the window is layered; 100 % = opaque).
 pub(crate) unsafe fn apply_opacity(hwnd: HWND) {
-    // with the blur the see-through part is made per pixel (glass.rs) and only the main bar does that; the bars on the
-    // other monitors keep the plain window opacity
-    let main = hwnd == BAR.load(Relaxed) as HWND;
-    let blur = main && glass::blur_on();
+    // with the blur the see-through part is made per pixel (glass.rs)
+    let blur = glass::blur_on();
     let a = if blur { 255 } else { (255 * i18n::style::bar_opacity() as u32 / 100) as u8 };
     SetLayeredWindowAttributes(hwnd, 0, a, LWA_ALPHA);
-    if main {
-        glass::set_accent(hwnd, blur);
-    }
+    glass::set_accent(hwnd, blur);
 }
 
 /// The user's own look: every colour of the bar and the WinRust windows, and the bar's transparency. Each colour opens
@@ -280,25 +276,25 @@ pub(crate) unsafe fn colors_page() {
     use windows_sys::Win32::UI::Controls::Dialogs::{CC_FULLOPEN, CC_RGBINIT, CHOOSECOLORW, ChooseColorW};
     const PCT: [u8; 5] = [100, 85, 70, 55, 40];
     let colors = [
-        t!("Фон", "Background", ja: "背景", pt: "Fundo", zh: "背景"),
-        t!("Линии и рамки", "Lines and borders", ja: "線と枠", pt: "Linhas e bordas", zh: "线条与边框"),
-        t!("Наведение", "Hover", ja: "ホバー", pt: "Passar o mouse", zh: "悬停"),
-        t!("Нажатие и выбранное", "Pressed and selected", ja: "押下中と選択中", pt: "Pressionado e selecionado", zh: "按下和选中"),
-        t!("Акцент", "Accent", ja: "アクセント", pt: "Destaque", zh: "强调色"),
-        t!("Текст", "Text", ja: "テキスト", pt: "Texto", zh: "文本"),
-        t!("Второстепенный текст", "Secondary text", ja: "補助テキスト", pt: "Texto secundário", zh: "次要文本"),
+        t!("Фон", "Background", ja: "背景", pt: "Fundo", zh: "背景", tr: "Arka plan"),
+        t!("Линии и рамки", "Lines and borders", ja: "線と枠", pt: "Linhas e bordas", zh: "线条与边框", tr: "Çizgiler ve kenarlıklar"),
+        t!("Наведение", "Hover", ja: "ホバー", pt: "Passar o mouse", zh: "悬停", tr: "Üzerine gelme"),
+        t!("Нажатие и выбранное", "Pressed and selected", ja: "押下中と選択中", pt: "Pressionado e selecionado", zh: "按下和选中", tr: "Basılı ve seçili"),
+        t!("Акцент", "Accent", ja: "アクセント", pt: "Destaque", zh: "强调色", tr: "Vurgu"),
+        t!("Текст", "Text", ja: "テキスト", pt: "Texto", zh: "文本", tr: "Metin"),
+        t!("Второстепенный текст", "Secondary text", ja: "補助テキスト", pt: "Texto secundário", zh: "次要文本", tr: "İkincil metin"),
     ];
     let cur = i18n::style::custom_colors().unwrap_or([u32::MAX; 7]);
     let p = i18n::style::pal();
     let now = [p.bg, p.line, p.hover, p.active, p.accent, p.text, p.dim]; // what is shown now: the dialog starts there
-    let mut items = vec![back(), fly::MItem::head(t!("Цвета (точка справа: изменён вами)", "Colors (dot on the right: changed by you)", ja: "色 (右の点: 変更済み)", pt: "Cores (ponto à direita: alterada por você)", zh: "颜色（右侧圆点：已由你更改）")).sep()];
+    let mut items = vec![back(), fly::MItem::head(t!("Цвета (точка справа: изменён вами)", "Colors (dot on the right: changed by you)", ja: "色 (右の点: 変更済み)", pt: "Cores (ponto à direita: alterada por você)", zh: "颜色（右侧圆点：已由你更改）", tr: "Renkler (sağdaki nokta: sizin değiştirdiğiniz)")).sep()];
     items.extend(colors.iter().enumerate().map(|(i, n)| fly::MItem::new(*n).swatch(now[i]).on(cur[i] != u32::MAX)));
-    items.push(fly::MItem::head(t!("Непрозрачность панели", "Bar opacity", ja: "バーの不透明度", pt: "Opacidade da barra", zh: "任务栏不透明度")));
-    items.extend(PCT.iter().map(|&v| fly::MItem::new(if v == 100 { t!("100 %, без прозрачности", "100 %, solid", ja: "100 %、不透明", pt: "100 %, sólida", zh: "100 %，不透明").to_string() } else { format!("{v} %") }).on(i18n::style::bar_opacity() == v)));
-    items.push(fly::MItem::new(t!("Размытие под панелью", "Blur behind the bar", ja: "バーの背後をぼかす", pt: "Desfoque atrás da barra", zh: "任务栏背后模糊")).on(i18n::style::bar_blur()).sep());
-    items.push(fly::MItem::new(t!("Вернуть цвета темы", "Back to the theme's colors", ja: "テーマの色に戻す", pt: "Voltar às cores do tema", zh: "恢复主题颜色")).danger().sep());
+    items.push(fly::MItem::head(t!("Непрозрачность панели", "Bar opacity", ja: "バーの不透明度", pt: "Opacidade da barra", zh: "任务栏不透明度", tr: "Çubuk opaklığı")));
+    items.extend(PCT.iter().map(|&v| fly::MItem::new(if v == 100 { t!("100 %, без прозрачности", "100 %, solid", ja: "100 %、不透明", pt: "100 %, sólida", zh: "100 %，不透明", tr: "%100, düz").to_string() } else { format!("{v} %") }).on(i18n::style::bar_opacity() == v)));
+    items.push(fly::MItem::new(t!("Размытие под панелью", "Blur behind the bar", ja: "バーの背後をぼかす", pt: "Desfoque atrás da barra", zh: "任务栏背后模糊", tr: "Çubuğun arkasında bulanıklık")).on(i18n::style::bar_blur()).sep());
+    items.push(fly::MItem::new(t!("Вернуть цвета темы", "Back to the theme's colors", ja: "テーマの色に戻す", pt: "Voltar às cores do tema", zh: "恢复主题颜色", tr: "Temanın renklerine dön")).danger().sep());
     let (c0, o0) = (2, 3 + colors.len()); // first colour row, first opacity row
-    gear_page("\u{E790}", t!("Цвета и прозрачность", "Colors and transparency", ja: "色と透明度", pt: "Cores e transparência", zh: "颜色与透明度"), t!("Поверх выбранной темы", "On top of the chosen theme", ja: "選択したテーマの上に適用", pt: "Sobre o tema escolhido", zh: "在所选主题之上"), items, move |i| {
+    gear_page("\u{E790}", t!("Цвета и прозрачность", "Colors and transparency", ja: "色と透明度", pt: "Cores e transparência", zh: "颜色与透明度", tr: "Renkler ve saydamlık"), t!("Поверх выбранной темы", "On top of the chosen theme", ja: "選択したテーマの上に適用", pt: "Sobre o tema escolhido", zh: "在所选主题之上", tr: "Seçilen temanın üzerine"), items, move |i| {
         let bar = BAR.load(Relaxed) as HWND;
         if i == 0 {
             return style_menu();
@@ -326,6 +322,7 @@ pub(crate) unsafe fn colors_page() {
             i18n::style::reset_custom();
         }
         apply_opacity(bar);
+        second::restyle();
         InvalidateRect(bar, null(), 0);
         colors_page();
     });
@@ -336,9 +333,9 @@ pub(crate) unsafe fn templates_page() {
     use i18n::style::{ALL, PALS, Theme};
     let list = i18n::style::themes();
     let now = Theme::current("");
-    let mut items = vec![back(), fly::MItem::head(t!("Мои виды", "My looks", ja: "マイ外観", pt: "Minhas aparências", zh: "我的外观")).sep()];
+    let mut items = vec![back(), fly::MItem::head(t!("Мои виды", "My looks", ja: "マイ外観", pt: "Minhas aparências", zh: "我的外观", tr: "Görünümlerim")).sep()];
     if list.is_empty() {
-        items.push(fly::MItem::head(t!("Пока пусто: настройте вид и сохраните", "None yet: set up a look and save it", ja: "まだありません: 外観を設定して保存してください", pt: "Nenhum ainda: monte uma aparência e salve", zh: "暂无：设置好外观后保存")));
+        items.push(fly::MItem::head(t!("Пока пусто: настройте вид и сохраните", "None yet: set up a look and save it", ja: "まだありません: 外観を設定して保存してください", pt: "Nenhum ainda: monte uma aparência e salve", zh: "暂无：设置好外观后保存", tr: "Henüz yok: bir görünüm ayarlayıp kaydedin")));
     }
     let first = items.len(); // index of the first template row
     for th in &list {
@@ -347,11 +344,11 @@ pub(crate) unsafe fn templates_page() {
         items.push(fly::MItem::new(th.name.clone()).hint(style_name(th.style)).swatch(accent).on(same));
     }
     let save = items.len();
-    items.push(fly::MItem::new(t!("Запомнить то, что сейчас на экране", "Save what is on screen now", ja: "今の外観を保存", pt: "Salvar o que está na tela agora", zh: "保存当前外观")).sep());
+    items.push(fly::MItem::new(t!("Запомнить то, что сейчас на экране", "Save what is on screen now", ja: "今の外観を保存", pt: "Salvar o que está na tela agora", zh: "保存当前外观", tr: "Şu an ekrandakini kaydet")).sep());
     if !list.is_empty() {
-        items.push(fly::MItem::new(t!("Удалить шаблон…", "Delete a template…", ja: "テンプレートを削除…", pt: "Excluir um modelo…", zh: "删除模板…")).danger());
+        items.push(fly::MItem::new(t!("Удалить шаблон…", "Delete a template…", ja: "テンプレートを削除…", pt: "Excluir um modelo…", zh: "删除模板…", tr: "Bir şablonu sil…")).danger());
     }
-    gear_page("\u{E8F1}", t!("Сохранённые виды", "Saved looks", ja: "保存した外観", pt: "Aparências salvas", zh: "已保存的外观"), t!("Свои наборы на любое настроение", "Your own looks for any mood", ja: "気分に合わせたオリジナルの外観", pt: "Suas próprias aparências para qualquer humor", zh: "随心保存自己的外观"), items, move |i| {
+    gear_page("\u{E8F1}", t!("Сохранённые виды", "Saved looks", ja: "保存した外観", pt: "Aparências salvas", zh: "已保存的外观", tr: "Kayıtlı görünümler"), t!("Свои наборы на любое настроение", "Your own looks for any mood", ja: "気分に合わせたオリジナルの外観", pt: "Suas próprias aparências para qualquer humor", zh: "随心保存自己的外观", tr: "Her ruh haline göre kendi görünümleriniz"), items, move |i| {
         let mut list = list;
         if i == 0 {
             return style_menu();
@@ -359,7 +356,7 @@ pub(crate) unsafe fn templates_page() {
             list[i - first].apply();
             relook(false);
         } else if i == save {
-            let name = |n: usize| tf!("Шаблон {}", "Template {}", ja: "テンプレート {}", pt: "Modelo {}", zh: "模板 {}", n);
+            let name = |n: usize| tf!("Шаблон {}", "Template {}", ja: "テンプレート {}", pt: "Modelo {}", zh: "模板 {}", tr: "Şablon {}", n);
             let n = (1..).find(|&n| !list.iter().any(|t| t.name == name(n))).unwrap_or(1);
             list.push(Theme::current(&name(n)));
             i18n::style::save_themes(&list);
@@ -377,7 +374,7 @@ pub(crate) unsafe fn delete_page() {
         let it = fly::MItem::new(th.name.clone()).hint(style_name(th.style)).danger();
         items.push(if k == 0 { it.sep() } else { it });
     }
-    gear_page("\u{E74D}", t!("Удалить шаблон", "Delete a template", ja: "テンプレートを削除", pt: "Excluir um modelo", zh: "删除模板"), t!("Нажмите на шаблон, чтобы удалить", "Click a template to delete it", ja: "削除するテンプレートをクリック", pt: "Clique em um modelo para excluí-lo", zh: "点击模板即可删除"), items, move |i| {
+    gear_page("\u{E74D}", t!("Удалить шаблон", "Delete a template", ja: "テンプレートを削除", pt: "Excluir um modelo", zh: "删除模板", tr: "Bir şablonu sil"), t!("Нажмите на шаблон, чтобы удалить", "Click a template to delete it", ja: "削除するテンプレートをクリック", pt: "Clique em um modelo para excluí-lo", zh: "点击模板即可删除", tr: "Silmek için bir şablona tıklayın"), items, move |i| {
         let mut list = list;
         if i == 0 || i > list.len() {
             return templates_page();
@@ -389,8 +386,8 @@ pub(crate) unsafe fn delete_page() {
 }
 
 pub(crate) unsafe fn reset_page() {
-    let items = vec![fly::MItem::new(t!("Да, сбросить", "Yes, reset", ja: "はい、リセットします", pt: "Sim, restaurar", zh: "是，重置")).danger(), fly::MItem::new(t!("Отмена", "Cancel", ja: "キャンセル", pt: "Cancelar", zh: "取消"))];
-    gear_page("\u{E777}", t!("Сбросить всё?", "Reset everything?", ja: "すべてをリセットしますか?", pt: "Restaurar tudo?", zh: "全部重置？"), t!("Тема, цвета, панель. Сохранённые виды останутся", "Theme, colors, bar. Saved looks stay", ja: "テーマ、色、バー。保存した外観は残ります", pt: "Tema, cores, barra. As aparências salvas permanecem", zh: "主题、颜色、任务栏。已保存的外观保留"), items, |i| {
+    let items = vec![fly::MItem::new(t!("Да, сбросить", "Yes, reset", ja: "はい、リセットします", pt: "Sim, restaurar", zh: "是，重置", tr: "Evet, sıfırla")).danger(), fly::MItem::new(t!("Отмена", "Cancel", ja: "キャンセル", pt: "Cancelar", zh: "取消", tr: "İptal"))];
+    gear_page("\u{E777}", t!("Сбросить всё?", "Reset everything?", ja: "すべてをリセットしますか?", pt: "Restaurar tudo?", zh: "全部重置？", tr: "Her şey sıfırlansın mı?"), t!("Тема, цвета, панель. Сохранённые виды останутся", "Theme, colors, bar. Saved looks stay", ja: "テーマ、色、バー。保存した外観は残ります", pt: "Tema, cores, barra. As aparências salvas permanecem", zh: "主题、颜色、任务栏。已保存的外观保留", tr: "Tema, renkler, çubuk. Kayıtlı görünümler kalır"), items, |i| {
         if i == 0 {
             i18n::style::reset_all();
             crate::OPTS.iter().for_each(|o| crate::set_opt(o.0, 0));

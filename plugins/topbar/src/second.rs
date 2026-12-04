@@ -112,6 +112,14 @@ pub(crate) unsafe fn update(main: HWND) {
     }
 }
 
+/// Opacity and blur of every bar, and a repaint (after the colours page changed them).
+pub(crate) unsafe fn restyle() {
+    for (w, _) in bars() {
+        apply_opacity(w);
+        InvalidateRect(w, null(), 0);
+    }
+}
+
 pub(crate) unsafe fn invalidate() {
     for (w, _) in bars() {
         InvalidateRect(w, null(), 0);
@@ -123,6 +131,7 @@ pub(crate) unsafe fn release() {
     for (w, _) in BARS.take() {
         DestroyWindow(w);
     }
+    glass::forget_accents();
     restore_work_areas();
 }
 
@@ -204,13 +213,26 @@ unsafe fn paint(hwnd: HWND) {
     let wdc = BeginPaint(hwnd, &mut ps);
     let mut cr: RECT = zeroed();
     GetClientRect(hwnd, &mut cr);
-    let dc = sec_buf(wdc, cr.right, cr.bottom);
+    // with the blur: painted where the pixels can be reached (glass.rs), like the main bar
+    let glass = if glass::blur_on() { glass::dib(wdc, cr.right, cr.bottom) } else { None };
+    let (dc, glass_old) = match glass {
+        Some((b, _)) => {
+            let d = CreateCompatibleDC(wdc);
+            (d, SelectObject(d, b))
+        }
+        None => (sec_buf(wdc, cr.right, cr.bottom), null_mut()),
+    };
     SetBkMode(dc, TRANSPARENT as i32);
     let [f_txt, f_small, _, f_bold] = bar_fonts();
     let of = SelectObject(dc, f_txt);
     fill(dc, cr, pal().bg, 0);
     let edge = if at_top() { cr.bottom - 1 } else { 0 };
     fill(dc, RECT { left: 0, top: edge, right: cr.right, bottom: edge + 1 }, pal().line, 0);
+    let px_count = (cr.right * cr.bottom).max(0) as usize;
+    if let Some((_, px)) = glass {
+        let p = pal();
+        glass::remember_backdrop(px, px_count, key_of((cr.right, cr.bottom, at_top(), p.bg, p.line, 2u8)));
+    }
 
     let (top, bot) = (sc(4), cr.bottom - sc(4));
     let mid = (top + bot) / 2;
@@ -266,8 +288,16 @@ unsafe fn paint(hwnd: HWND) {
     SelectObject(dc, f_small);
     text(dc, &dt, RECT { top: mid - sc(1), ..cb }, mix(pal().dim, pal().text, 0.35), DT_CENTER);
 
+    if let Some((_, px)) = glass {
+        glass::finish(px, px_count, (255 * i18n::style::bar_opacity() as u32 / 100) as u8);
+    }
     BitBlt(wdc, 0, 0, cr.right, cr.bottom, dc, 0, 0, SRCCOPY);
     SelectObject(dc, of);
+    if let Some((b, _)) = glass {
+        SelectObject(dc, glass_old);
+        DeleteObject(b);
+        DeleteDC(dc);
+    }
     EndPaint(hwnd, &ps);
 }
 

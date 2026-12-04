@@ -3,7 +3,7 @@
 //! background left alone gets the bar's opacity; whatever was drawn over it (text, icons, pills) stays solid.
 //! GDI writes no alpha at all, hence comparing against a copy of the background instead of trusting the alpha byte.
 use super::*;
-use std::{cell::RefCell, ffi::c_void, sync::atomic::AtomicU8};
+use std::{cell::RefCell, ffi::c_void};
 
 /// The bar wants the blur: switched on and see-through (behind a solid bar there is nothing to show).
 pub(crate) fn blur_on() -> bool {
@@ -25,6 +25,7 @@ pub(crate) unsafe fn dib(dc: HDC, w: i32, h: i32) -> Option<(HBITMAP, *mut u32)>
 }
 
 thread_local! {
+    static ACCENT: RefCell<Vec<(usize, bool)>> = const { RefCell::new(Vec::new()) }; // window -> blur state last set
     // the background the last frames started from, and bg_layer's key for it: copied again only when that changes
     static BACKDROP: RefCell<(u64, Vec<u32>)> = const { RefCell::new((0, Vec::new())) };
 }
@@ -79,11 +80,23 @@ struct CompositionData {
     size: usize,
 }
 
+/// Forgets what was set on the windows (the bars on other monitors are destroyed and made again).
+pub(crate) fn forget_accents() {
+    ACCENT.with_borrow_mut(|v| v.clear());
+}
+
 /// Windows' blur behind `hwnd`, on or off. user32's SetWindowCompositionAttribute has no header, so it is looked up;
 /// a Windows without it simply gets no blur. Only called when the state changes.
 pub(crate) unsafe fn set_accent(hwnd: HWND, on: bool) {
-    static LAST: AtomicU8 = AtomicU8::new(u8::MAX); // the first call always goes through
-    if LAST.swap(on as u8, Relaxed) == on as u8 {
+    // per window (the bars on other monitors have it too); the first call for a window always goes through
+    let same = ACCENT.with_borrow_mut(|v| match v.iter_mut().find(|e| e.0 == hwnd as usize) {
+        Some(e) => std::mem::replace(&mut e.1, on) == on,
+        None => {
+            v.push((hwnd as usize, on));
+            false
+        }
+    });
+    if same {
         return;
     }
     let Some(f) = GetProcAddress(GetModuleHandleW(wide("user32.dll").as_ptr()), c"SetWindowCompositionAttribute".as_ptr().cast()) else { return };
