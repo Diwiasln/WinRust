@@ -23,6 +23,7 @@ use winrust_common::{t, tf};
 use windows_sys::Win32::{Foundation::*, Graphics::Gdi::{GetStockObject, InvalidateRect, ScreenToClient}, System::LibraryLoader::GetModuleHandleW, UI::{Controls::*, Input::KeyboardAndMouse::{GetCapture, GetKeyState, ReleaseCapture, SetCapture, SetFocus, VK_CONTROL}, Shell::*, WindowsAndMessaging::*}};
 
 mod zipx; // our own ZIP engine (deflate, inflate, container)
+mod home;
 mod jobs; // our own copier, ZIP packer, ZIP/7z unpacker (background, progress in the status line)
 mod shellwin; // registers the window as a shell window: "Show in folder" from other apps selects the file
 mod menu; // the folder's own menu, painted in our colours
@@ -773,7 +774,7 @@ fn start_target() -> (PathBuf, Option<String>) {
         if p.is_empty() { p = a.next().unwrap_or_default(); }
     }
     let p = PathBuf::from(p.trim_matches('"'));
-    if p.as_os_str().is_empty() { return (PathBuf::from("C:\\"), None); }
+    if p.as_os_str().is_empty() { return (PathBuf::from(home::HOME), None); }
     match (p.is_file(), p.parent()) {
         (true, Some(d)) => (d.to_path_buf(), p.file_name().map(|n| n.to_string_lossy().into_owned())),
         _ => (p, None),
@@ -900,12 +901,16 @@ fn find_row(len: usize, start: usize, typed: &str, name_at: impl Fn(usize) -> Op
 }
 
 fn label(dir: &PathBuf) -> String {
+    if home::is_home(dir) { return home::title().to_string(); }
     dir.file_name().map_or_else(|| dir.to_string_lossy().into_owned(), |n| n.to_string_lossy().into_owned())
 }
 
 /// Rows of `dir`, folders first. Desktop mode merges the public desktop (absolute names) and hides hidden files.
 /// None = `dir` itself is unreadable.
 fn rows_of(dir: &PathBuf) -> Option<Vec<Row>> {
+    if home::is_home(dir) {
+        return Some(home::rows().into_iter().map(|(name, dir, size, time, hdr)| Row { name, dir, size, time, icon: -1, thumb: if hdr { -1 } else { -2 }, hdr }).collect());
+    }
     if sh::is_portable(dir) {
         let mut rows: Vec<Row> = sh::portable_rows(dir)?.into_iter().map(|(name, folder)| Row { name, dir: folder, size: 0, time: 0, icon: -1, thumb: -2, hdr: false }).collect();
         sort_rows(&mut rows, SORT_COL.load(Relaxed), SORT_ASC.load(Relaxed));
@@ -941,7 +946,8 @@ fn rows_of(dir: &PathBuf) -> Option<Vec<Row>> {
 /// Never call with ST borrowed: the list sends GETDISPINFO back into the window proc.
 fn load(h: HWND, dir: PathBuf) {
     let Some(rows) = rows_of(&dir) else { return };
-    if !desk() { unsafe { SetWindowTextW(h, w(&dir.to_string_lossy()).as_ptr()) }; }
+    let shown = if home::is_home(&dir) { home::title().to_string() } else { dir.to_string_lossy().into_owned() };
+    if !desk() { unsafe { SetWindowTextW(h, w(&shown).as_ptr()) }; }
     let same = ST.with_borrow(|st| st.dir == dir); // a reload keeps the scroll (#281)
     let (list, tab, edit, active, n) = ST.with_borrow_mut(|st| {
         if let Some(t) = st.tabs.get_mut(st.active) { *t = dir.clone(); }
@@ -949,7 +955,7 @@ fn load(h: HWND, dir: PathBuf) {
         if !NAV.load(Relaxed) { st.hist.visit(dir.clone()); }
         (st.list, st.tab, st.edit, st.active, st.rows.len())
     });
-    unsafe { SetWindowTextW(edit, w(&dir.to_string_lossy()).as_ptr()) };
+    unsafe { SetWindowTextW(edit, w(&shown).as_ptr()) };
     shellwin::navigated(&dir);
     ui::set_search(None); // a folder again: the pill shows its path
     tab_text(tab, active, &label(&dir), false);
@@ -1073,7 +1079,7 @@ fn tree_size(p: &std::path::Path, stale: &dyn Fn() -> bool) -> u64 {
 /// Fills the Size column of the folders in `dir` in the background, one folder at a time; a new listing stops it.
 /// shortcut: walks with read_dir (no MFT, no cache); a drive root is skipped because that walk is the whole disk.
 fn folder_sizes(h: HWND, dir: PathBuf, names: Vec<String>) {
-    if desk() || dir.parent().is_none() || names.is_empty() { return; }
+    if desk() || dir.parent().is_none() || home::is_home(&dir) || names.is_empty() { return; }
     let (era, hw) = (GEN.load(Relaxed), h as usize);
     std::thread::spawn(move || {
         let stale = || GEN.load(Relaxed) != era;

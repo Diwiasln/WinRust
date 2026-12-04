@@ -132,6 +132,7 @@ fn crumb_at(x: i32, y: i32) -> Option<usize> { CRUMBS.with_borrow(|c| c.iter().p
 
 /// Path parts with the folder each one opens: C:\Users\me -> [("C:", C:\), ("Users", C:\Users), ("me", C:\Users\me)].
 fn crumbs_of(dir: &Path) -> Vec<(String, PathBuf)> {
+    if crate::home::is_home(dir) { return vec![(crate::home::title().to_string(), dir.to_path_buf())]; }
     let mut acc = PathBuf::new();
     dir.components().filter_map(|c| {
         acc.push(c.as_os_str());
@@ -975,9 +976,8 @@ fn wsl_distros() -> Vec<String> {
 
 pub fn nav_init(h: HWND) {
     NAVWND.set(h as isize);
-    let home = PathBuf::from(env::var_os("USERPROFILE").unwrap_or_default());
     let head = |lbl: &str| NavItem { title: lbl.into(), path: PathBuf::new(), glyph: "", cap: None };
-    let mut v = vec![head(t!("Быстрый доступ", "Quick access", ja: "クイック アクセス", pt: "Acesso rápido", zh: "快速访问", tr: "Hızlı erişim")), NavItem { title: t!("Главная", "Home", ja: "ホーム", pt: "Início", zh: "主页", tr: "Ana sayfa").into(), path: home.clone(), glyph: "\u{E80F}", cap: None }];
+    let mut v = vec![head(t!("Быстрый доступ", "Quick access", ja: "クイック アクセス", pt: "Acesso rápido", zh: "快速访问", tr: "Hızlı erişim")), NavItem { title: t!("Главная", "Home", ja: "ホーム", pt: "Início", zh: "主页", tr: "Ana sayfa").into(), path: PathBuf::from(crate::home::HOME), glyph: "\u{E80F}", cap: None }];
     use windows::Win32::UI::Shell::{FOLDERID_Desktop, FOLDERID_Documents, FOLDERID_Downloads, FOLDERID_Music, FOLDERID_Pictures, FOLDERID_Videos};
     let known = [
         (t!("Рабочий стол", "Desktop", ja: "デスクトップ", pt: "Área de Trabalho", zh: "桌面", tr: "Masaüstü"), &FOLDERID_Desktop, "\u{E7F4}"),
