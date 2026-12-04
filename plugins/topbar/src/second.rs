@@ -8,6 +8,8 @@ use windows_sys::Win32::Graphics::Gdi::{EnumDisplayMonitors, HMONITOR};
 thread_local! {
     static BARS: RefCell<Vec<(HWND, [i32; 4])>> = const { RefCell::new(Vec::new()) }; // window and its monitor (l, t, r, b)
     static HOT: Cell<(HWND, i32)> = const { Cell::new((null_mut(), NONE)) };
+    /// A button held with the left button: (its key, where the press was, whether it has moved far enough to be a drag).
+    static DRAG: RefCell<Option<(DragButton, i32, bool)>> = const { RefCell::new(None) };
 }
 
 fn off_marker() -> PathBuf {
@@ -163,7 +165,8 @@ unsafe fn view(hwnd: HWND) -> Vec<Btn> {
         Some(m) if opt(Opt::PerMonitor) != 0 => {
             let at = POINT { x: (m[0] + m[2]) / 2, y: (m[1] + m[3]) / 2 };
             let mon = windows_sys::Win32::Graphics::Gdi::MonitorFromPoint(at, 2); // MONITOR_DEFAULTTONEAREST
-            ALL_BTNS.with_borrow(|a| on_monitor(a, mon))
+            // a pin with no window on this monitor stays on the primary bar only
+            ALL_BTNS.with_borrow(|a| on_monitor(a, mon)).into_iter().enumerate().filter(|(i, b)| *i == 0 || !b.wins.is_empty()).map(|(_, b)| b).collect()
         }
         _ => BTNS.with_borrow(|b| b.clone()),
     }
@@ -173,6 +176,18 @@ unsafe fn geometry(hwnd: HWND, width: i32) -> (i32, i32, i32) {
     let n = view(hwnd).len() as i32;
     let (x0, bw) = row(width, n, sc(4), sc(44), clock_w(), i18n::style::align_left());
     (x0, bw, n)
+}
+
+/// The button a drag at `x` is over: gaps and the ends count for the nearest one, Start (0) never.
+unsafe fn slot(w: HWND, x: i32) -> Option<DragButton> {
+    let mut r: RECT = zeroed();
+    GetClientRect(w, &mut r);
+    let (x0, bw, n) = geometry(w, r.right);
+    if n <= 1 {
+        return None;
+    }
+    let i = ((x - x0 + sc(2)) / (bw + sc(4))).clamp(1, n - 1);
+    view(w).get(i as usize).and_then(key_for_button)
 }
 
 /// CLOCK, a button index (0 = Start) or NONE.
@@ -362,6 +377,36 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> 
     match msg {
         WM_PAINT => paint(hwnd),
         WM_ERASEBKGND => return 1,
+        WM_MOUSEMOVE if DRAG.with_borrow(|d| d.is_some()) => {
+            // a held button follows the pointer along the bar, like on the primary one
+            let from = DRAG.with_borrow_mut(|d| d.as_mut().and_then(|d| {
+                if (x - d.1).abs() >= sc(4) { d.2 = true; }
+                d.2.then(|| d.0.clone())
+            }));
+            if let (Some(from), Some(to)) = (from, slot(hwnd, x)) {
+                reorder_buttons(from, to);
+                InvalidateRect(hwnd, null(), 0);
+            }
+        }
+        WM_LBUTTONUP => {
+            if let Some((key, _, moved)) = DRAG.take() {
+                ReleaseCapture();
+                if moved {
+                    save_button_order();
+                } else {
+                    let i = hit(hwnd, x);
+                    if i >= 1 && view(hwnd).get(i as usize).and_then(key_for_button).as_ref() == Some(&key) {
+                        press_button(hwnd, i, WM_LBUTTONDOWN);
+                    }
+                }
+                InvalidateRect(hwnd, null(), 0);
+            }
+        }
+        WM_CAPTURECHANGED => {
+            if DRAG.take().is_some_and(|d| d.2) {
+                save_button_order();
+            }
+        }
         WM_MOUSEMOVE => {
             let mut tme = TRACKMOUSEEVENT { cbSize: size_of::<TRACKMOUSEEVENT>() as u32, dwFlags: TME_LEAVE, hwndTrack: hwnd, dwHoverTime: 0 };
             TrackMouseEvent(&mut tme);
@@ -387,6 +432,18 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> 
                 GetWindowRect(hwnd, &mut bar);
                 app_menu_of(b, 0);
                 fly::move_menu_to(bar, at_top(), bar.left + x0 + i * (bw + sc(4)) + bw / 2);
+            }
+            InvalidateRect(hwnd, null(), 0);
+        }
+        WM_LBUTTONDOWN if hit(hwnd, x) >= 1 => {
+            // acts on release, so that the press can turn into a drag
+            let i = hit(hwnd, x);
+            match view(hwnd).get(i as usize).and_then(key_for_button) {
+                Some(key) => {
+                    DRAG.set(Some((key, x, false)));
+                    SetCapture(hwnd);
+                }
+                None => press_button(hwnd, i, msg),
             }
             InvalidateRect(hwnd, null(), 0);
         }
