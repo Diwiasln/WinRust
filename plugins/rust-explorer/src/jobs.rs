@@ -162,6 +162,67 @@ fn seek_penalty(p: &Path) -> bool {
     }
 }
 
+/// What a drive is, to size the work for it (the idea and the numbers are rustyfiles' fastcopy: measured there).
+#[derive(Clone, Copy, PartialEq, Debug)]
+enum Disk {
+    Hdd,
+    Slow, // USB sticks, network shares, drives that do not say what they are
+    Sata,
+    Nvme,
+}
+
+/// The bus the volume of `p` sits on (STORAGE_DEVICE_DESCRIPTOR.BusType): 7 USB, 11 SATA, 17 NVMe.
+fn bus_type(p: &Path) -> Option<u32> {
+    use windows_sys::Win32::{Foundation::*, Storage::FileSystem::*, System::{IO::DeviceIoControl, Ioctl::*}};
+    let letter = p.to_string_lossy().chars().next().filter(|c| c.is_ascii_alphabetic())?;
+    let dev: Vec<u16> = format!(r"\.\{letter}:").encode_utf16().chain([0]).collect();
+    unsafe {
+        let h = CreateFileW(dev.as_ptr(), 0, FILE_SHARE_READ | FILE_SHARE_WRITE, std::ptr::null(), OPEN_EXISTING, 0, std::ptr::null_mut());
+        if h == INVALID_HANDLE_VALUE {
+            return None;
+        }
+        let q = STORAGE_PROPERTY_QUERY { PropertyId: StorageDeviceProperty, QueryType: PropertyStandardQuery, AdditionalParameters: [0] };
+        let mut buf = [0u8; 1024];
+        let mut n = 0u32;
+        let ok = DeviceIoControl(h, IOCTL_STORAGE_QUERY_PROPERTY, &q as *const _ as _, size_of::<STORAGE_PROPERTY_QUERY>() as u32, buf.as_mut_ptr() as _, buf.len() as u32, &mut n, std::ptr::null_mut()) != 0;
+        CloseHandle(h);
+        (ok && n >= 32).then(|| u32::from_le_bytes([buf[28], buf[29], buf[30], buf[31]]))
+    }
+}
+
+fn disk_kind(p: &Path) -> Disk {
+    use windows_sys::Win32::Storage::FileSystem::GetDriveTypeW;
+    let s = p.to_string_lossy();
+    if s.starts_with(r"\\") && !s.starts_with(r"\?\") {
+        return Disk::Slow;
+    }
+    if let Some(l) = s.chars().next().filter(|c| c.is_ascii_alphabetic()) {
+        let root: Vec<u16> = format!(r"{l}:\").encode_utf16().chain([0]).collect();
+        if unsafe { GetDriveTypeW(root.as_ptr()) } == 4 {
+            return Disk::Slow; // a mapped network drive
+        }
+    }
+    match (seek_penalty(p), bus_type(p)) {
+        (true, _) => Disk::Hdd,
+        (_, Some(7)) => Disk::Slow,
+        (_, Some(17)) => Disk::Nvme,
+        (_, Some(11 | 3)) => Disk::Sata,
+        _ => Disk::Slow,
+    }
+}
+
+/// How many files at once: a spinning disk takes one (two make its head jump), sticks, shares and unknown drives two,
+/// a SATA SSD up to 8, an NVMe SSD up to 16. The slowest side (source or destination) decides.
+fn threads_for(from: &Path, to: &Path) -> usize {
+    let cores = std::thread::available_parallelism().map_or(4, |n| n.get());
+    [from, to].into_iter().map(|p| match disk_kind(p) {
+        Disk::Hdd => 1,
+        Disk::Slow => 2,
+        Disk::Sata => cores.clamp(4, 8),
+        Disk::Nvme => cores.clamp(4, 16),
+    }).min().unwrap_or(2)
+}
+
 const BIG: u64 = 256 << 20;
 
 /// CopyFileExW; big files without the cache (faster for them, and they do not push everything else out of memory).
@@ -204,7 +265,7 @@ fn copy_now(from: &[PathBuf], to: &Path, then_delete: bool, p: &Progress) -> Res
     }
     let mut files: Vec<&Entry> = entries.iter().filter(|e| e.2.is_some()).collect();
     files.sort_by_key(|e| std::cmp::Reverse(e.2)); // big ones first: the small ones fill the gaps at the end
-    let threads = if seek_penalty(&from[0]) || seek_penalty(to) { 1 } else { std::thread::available_parallelism().map_or(4, |n| n.get()).clamp(2, 8) };
+    let threads = threads_for(&from[0], to);
     let next = AtomicU64::new(0);
     let errors: Mutex<Vec<String>> = Mutex::new(vec![]);
     std::thread::scope(|s| {
@@ -307,8 +368,67 @@ fn zip_now(from: &[PathBuf], dest: &Path, p: &Progress) -> Result<(), String> {
     Ok(())
 }
 
+/// Which unpacker an archive file goes to, by its name.
+#[derive(Clone, Copy, PartialEq, Debug)]
+enum Kind {
+    Zip,
+    SevenZ,
+    Rar,
+    Tar(Comp),
+    /// One compressed file (x.txt.gz).
+    Single(Comp),
+}
+
+#[derive(Clone, Copy, PartialEq, Debug)]
+enum Comp {
+    None,
+    Gz,
+    Bz2,
+    Xz,
+}
+
+fn kind_of(p: &Path) -> Option<Kind> {
+    let n = p.file_name()?.to_string_lossy().to_lowercase();
+    let ends = |x: &[&str]| x.iter().any(|e| n.ends_with(e));
+    Some(if ends(&[".zip"]) {
+        Kind::Zip
+    } else if ends(&[".7z"]) {
+        Kind::SevenZ
+    } else if ends(&[".rar"]) {
+        Kind::Rar
+    } else if ends(&[".tar.gz", ".tgz"]) {
+        Kind::Tar(Comp::Gz)
+    } else if ends(&[".tar.bz2", ".tbz2", ".tbz"]) {
+        Kind::Tar(Comp::Bz2)
+    } else if ends(&[".tar.xz", ".txz"]) {
+        Kind::Tar(Comp::Xz)
+    } else if ends(&[".tar"]) {
+        Kind::Tar(Comp::None)
+    } else if ends(&[".gz"]) {
+        Kind::Single(Comp::Gz)
+    } else if ends(&[".bz2"]) {
+        Kind::Single(Comp::Bz2)
+    } else if ends(&[".xz"]) {
+        Kind::Single(Comp::Xz)
+    } else {
+        return None;
+    })
+}
+
 pub fn is_archive(p: &Path) -> bool {
-    p.extension().is_some_and(|e| e.eq_ignore_ascii_case("zip") || e.eq_ignore_ascii_case("7z"))
+    kind_of(p).is_some()
+}
+
+/// The name of the folder an archive unpacks into: the file name without its archive ending (x.tar.gz -> x).
+fn archive_stem(p: &Path) -> String {
+    let n = p.file_name().unwrap_or_default().to_string_lossy().into_owned();
+    let low = n.to_lowercase();
+    for e in [".tar.gz", ".tar.bz2", ".tar.xz", ".tgz", ".tbz2", ".tbz", ".txz"] {
+        if low.ends_with(e) {
+            return n[..n.len() - e.len()].to_string();
+        }
+    }
+    p.file_stem().unwrap_or_default().to_string_lossy().into_owned()
 }
 
 /// Unpacks each archive into a new folder named after it, next to it.
@@ -317,7 +437,7 @@ pub fn extract(h: isize, archives: Vec<PathBuf>, dir: PathBuf) -> bool {
     spawn(h, what, move |p| {
         p.total_files.store(archives.len() as u64, Relaxed);
         for a in &archives {
-            let stem = a.file_stem().unwrap_or_default().to_string_lossy().into_owned();
+            let stem = archive_stem(a);
             let out = free_name(&dir, &stem, true);
             let r = extract_with(a, &out, p);
             if r.is_err() && p.cancelled() {
@@ -338,11 +458,113 @@ fn extract_one(archive: &Path, out: &Path) -> Result<(), String> {
 }
 
 fn extract_with(archive: &Path, out: &Path, p: &Progress) -> Result<(), String> {
-    let is7z = archive.extension().is_some_and(|e| e.eq_ignore_ascii_case("7z"));
-    if is7z {
-        return sevenz_rust2::decompress_file(archive, out).map_err(|e| e.to_string());
+    match kind_of(archive) {
+        Some(Kind::SevenZ) => sevenz_rust2::decompress_file(archive, out).map_err(|e| e.to_string()),
+        Some(Kind::Rar) => extract_rar(archive, out, p),
+        Some(Kind::Tar(c)) => extract_tar(archive, out, c, p),
+        Some(Kind::Single(c)) => extract_single(archive, out, c, p),
+        _ => crate::zipx::extract(archive, out, |t| _ = p.total_bytes.fetch_add(t, Relaxed), |n| { p.bytes.fetch_add(n, Relaxed); !p.cancelled() }),
     }
-    crate::zipx::extract(archive, out, |t| _ = p.total_bytes.fetch_add(t, Relaxed), |n| { p.bytes.fetch_add(n, Relaxed); !p.cancelled() })
+}
+
+/// Counts the bytes read from the archive file, so the status line moves while a stream (tar.gz...) is unpacked.
+struct Counted<'a, R>(R, &'a Progress);
+
+impl<R: std::io::Read> std::io::Read for Counted<'_, R> {
+    fn read(&mut self, b: &mut [u8]) -> std::io::Result<usize> {
+        if self.1.cancelled() {
+            return Err(std::io::Error::other("cancelled"));
+        }
+        let n = self.0.read(b)?;
+        self.1.bytes.fetch_add(n as u64, Relaxed);
+        Ok(n)
+    }
+}
+
+fn decoder<'a>(f: impl std::io::Read + 'a, c: Comp) -> Box<dyn std::io::Read + 'a> {
+    let f = std::io::BufReader::with_capacity(1 << 20, f);
+    match c {
+        Comp::None => Box::new(f),
+        Comp::Gz => Box::new(flate2::read::MultiGzDecoder::new(f)),
+        Comp::Bz2 => Box::new(bzip2::read::MultiBzDecoder::new(f)),
+        Comp::Xz => Box::new(lzma_rust2::XzReader::new(f, true)),
+    }
+}
+
+fn extract_tar(archive: &Path, out: &Path, c: Comp, p: &Progress) -> Result<(), String> {
+    let f = fs::File::open(archive).map_err(|e| e.to_string())?;
+    p.total_bytes.fetch_add(f.metadata().map_or(0, |m| m.len()), Relaxed);
+    fs::create_dir_all(out).map_err(|e| e.to_string())?;
+    let mut tar = tar::Archive::new(decoder(Counted(f, p), c));
+    for e in tar.entries().map_err(|e| e.to_string())? {
+        let mut e = e.map_err(|e| e.to_string())?;
+        // unpack_in refuses names that lead out of `out` (zip-slip) and returns false for them
+        if !e.unpack_in(out).map_err(|e| e.to_string())? {
+            return Err(format!("{}: the name leads out of the folder", e.path().map(|p| p.display().to_string()).unwrap_or_default()));
+        }
+    }
+    Ok(())
+}
+
+fn extract_single(archive: &Path, out: &Path, c: Comp, p: &Progress) -> Result<(), String> {
+    let f = fs::File::open(archive).map_err(|e| e.to_string())?;
+    p.total_bytes.fetch_add(f.metadata().map_or(0, |m| m.len()), Relaxed);
+    fs::create_dir_all(out).map_err(|e| e.to_string())?;
+    let name = archive.file_stem().unwrap_or_default();
+    let mut w = std::io::BufWriter::with_capacity(1 << 20, fs::File::create(out.join(name)).map_err(|e| e.to_string())?);
+    std::io::copy(&mut decoder(Counted(f, p), c), &mut w).map_err(|e| e.to_string())?;
+    std::io::Write::flush(&mut w).map_err(|e| e.to_string())
+}
+
+/// RAR (and anything else rarchive reads) into `out`, on all cores; the names are checked like in a ZIP.
+fn extract_rar(archive: &Path, out: &Path, p: &Progress) -> Result<(), String> {
+    use rarchive::{Archive, Entry, Sink};
+    struct Disk<'a> {
+        out: &'a Path,
+        p: &'a Progress,
+        file: Option<std::io::BufWriter<fs::File>>,
+    }
+    impl Sink for Disk<'_> {
+        fn begin(&mut self, e: &Entry) -> std::io::Result<bool> {
+            if self.p.cancelled() {
+                return Err(std::io::Error::other("cancelled"));
+            }
+            if e.is_link {
+                return Ok(false);
+            }
+            let Some(path) = crate::zipx::safe_path(self.out, &e.name).map_err(std::io::Error::other)? else { return Ok(false) };
+            if e.is_dir {
+                fs::create_dir_all(path)?;
+                return Ok(false);
+            }
+            if let Some(d) = path.parent() {
+                fs::create_dir_all(d)?;
+            }
+            self.file = Some(std::io::BufWriter::with_capacity(1 << 20, fs::File::create(path)?));
+            Ok(true)
+        }
+        fn data(&mut self, b: &[u8]) -> std::io::Result<()> {
+            self.p.bytes.fetch_add(b.len() as u64, Relaxed);
+            match &mut self.file {
+                Some(f) => std::io::Write::write_all(f, b),
+                None => Ok(()),
+            }
+        }
+        fn end(&mut self, _: &Entry) -> std::io::Result<()> {
+            if let Some(mut f) = self.file.take() {
+                std::io::Write::flush(&mut f)?;
+            }
+            Ok(())
+        }
+    }
+    let a = Archive::open(archive).map_err(|e| e.to_string())?;
+    if let Some((e, err)) = a.unsupported() {
+        return Err(format!("{}: {err}", e.name));
+    }
+    p.total_bytes.fetch_add(a.entries().iter().filter(|e| !e.is_dir && !e.is_link).map(|e| e.size).sum(), Relaxed);
+    fs::create_dir_all(out).map_err(|e| e.to_string())?;
+    let threads = std::thread::available_parallelism().map_or(4, |n| n.get()).min(8);
+    a.extract_parallel(threads, || Disk { out, p, file: None }).map_err(|e| e.to_string())
 }
 
 #[cfg(test)]
@@ -441,6 +663,34 @@ mod tests {
         assert_eq!(fs::read(d.join("theirs/raw.bin")).unwrap(), [1, 2, 3]);
         assert!(d.join("theirs/empty").is_dir());
         let _ = fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn unpacks_tar_family() {
+        use std::io::Write;
+        let gzip = |b: &[u8]| { let mut e = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::fast()); e.write_all(b).unwrap(); e.finish().unwrap() };
+        let d = tmp("tar");
+        tree(&d);
+        let mut b = tar::Builder::new(Vec::new());
+        b.append_dir_all("src", d.join("src")).unwrap();
+        let raw = b.into_inner().unwrap();
+        fs::write(d.join("a.tar.gz"), gzip(&raw)).unwrap();
+        fs::write(d.join("b.tar"), &raw).unwrap();
+        for (n, out) in [("a.tar.gz", "ga"), ("b.tar", "gb")] {
+            extract_one(&d.join(n), &d.join(out)).unwrap();
+            assert_eq!(fs::read(d.join(out).join("src/a/two.bin")).unwrap(), vec![7u8; 300_000], "{n}");
+        }
+        fs::write(d.join("note.txt.gz"), gzip(b"hi")).unwrap();
+        extract_one(&d.join("note.txt.gz"), &d.join("gc")).unwrap();
+        assert_eq!(fs::read_to_string(d.join("gc/note.txt")).unwrap(), "hi");
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn disk_threads_are_sane() {
+        let n = threads_for(Path::new(r"C:\"), Path::new(r"C:\"));
+        assert!((1..=16).contains(&n), "{n}");
+        assert!(threads_for(Path::new(r"\srv\share\x"), Path::new(r"C:\")) <= 2);
     }
 
     #[test]
@@ -555,6 +805,7 @@ mod tests {
         assert!(same_volume(Path::new(r"C:\a"), Path::new(r"c:\b\c")));
         assert!(!same_volume(Path::new(r"C:\a"), Path::new(r"D:\a")));
         assert_eq!(zip_name(Path::new(r"a\b\c.txt")), "a/b/c.txt");
-        assert!(is_archive(Path::new("x.ZIP")) && is_archive(Path::new("y.7z")) && !is_archive(Path::new("z.rar")));
+        assert!(is_archive(Path::new("x.ZIP")) && is_archive(Path::new("y.7z")) && is_archive(Path::new("z.RAR")) && is_archive(Path::new("a.tar.gz")) && !is_archive(Path::new("z.txt")));
+        assert_eq!(archive_stem(Path::new("a.b.tar.gz")), "a.b");
     }
 }
