@@ -7,9 +7,9 @@
 [English](README.md) | [Русский](README.ru.md) | [日本語](README.ja.md) | [Português (Brasil)](README.pt-BR.md) | **简体中文**
 
 <p align="center">
-  <a href="https://github.com/Lemxy/WinRust/releases/latest"><img src="https://img.shields.io/github/v/release/Lemxy/WinRust?style=for-the-badge&logo=github&label=release&color=B7410E" alt="Latest release"></a>
-  <a href="https://github.com/Lemxy/WinRust/releases"><img src="https://img.shields.io/github/downloads/Lemxy/WinRust/total?style=for-the-badge&label=downloads&color=0078D4" alt="Downloads"></a>
-  <a href="https://github.com/Lemxy/WinRust/actions/workflows/build.yml"><img src="https://img.shields.io/github/actions/workflow/status/Lemxy/WinRust/build.yml?branch=main&style=for-the-badge&logo=githubactions&logoColor=white&label=build" alt="Build"></a>
+  <a href="https://github.com/Diwiasln/WinRust/releases/latest"><img src="https://img.shields.io/github/v/release/Diwiasln/WinRust?include_prereleases&style=for-the-badge&logo=github&label=release&color=B7410E" alt="Latest release"></a>
+  <a href="https://github.com/Diwiasln/WinRust/releases"><img src="https://img.shields.io/github/downloads/Diwiasln/WinRust/total?style=for-the-badge&label=downloads&color=0078D4" alt="Downloads"></a>
+  <a href="https://github.com/Diwiasln/WinRust/actions/workflows/build.yml"><img src="https://img.shields.io/github/actions/workflow/status/Diwiasln/WinRust/build.yml?branch=custom&style=for-the-badge&logo=githubactions&logoColor=white&label=build" alt="Build"></a>
   <a href="https://discord.gg/5H4r7kBsxP"><img src="https://img.shields.io/badge/Discord-join-5865F2?style=for-the-badge&logo=discord&logoColor=white" alt="Discord"></a>
 </p>
 <p align="center">
@@ -17,11 +17,11 @@
   <img src="https://img.shields.io/badge/made%20with-Rust-B7410E?style=flat-square&logo=rust&logoColor=white" alt="Rust">
   <img src="https://img.shields.io/badge/no-.NET%20%C2%B7%20Electron-6E5494?style=flat-square" alt="No .NET, no Electron">
   <img src="https://img.shields.io/badge/license-MIT%20%7C%20Apache--2.0-555?style=flat-square" alt="License">
-  <a href="https://github.com/Lemxy/WinRust/stargazers"><img src="https://img.shields.io/github/stars/Lemxy/WinRust?style=flat-square&logo=github&color=E3B341" alt="Stars"></a>
+  <a href="https://github.com/Diwiasln/WinRust/stargazers"><img src="https://img.shields.io/github/stars/Diwiasln/WinRust?style=flat-square&logo=github&color=E3B341" alt="Stars"></a>
 </p>
 
 <p align="center">
-  <a href="https://github.com/Lemxy/WinRust/releases/latest"><b>⬇ 下载 WinRust.exe</b></a> ·
+  <a href="https://github.com/Diwiasln/WinRust/releases/latest"><b>⬇ 下载 WinRust-custom.exe</b></a> ·
   <a href="#安装">安装</a> ·
   <a href="#装了些什么">包含什么</a> ·
   <a href="#社区">社区</a> ·
@@ -33,9 +33,22 @@
 > [!WARNING]
 > **请先读这里。** WinRust 会关闭 Windows 搜索、隐藏任务栏，还可以把资源管理器当作外壳关掉。exe 没有代码签名，SmartScreen 会报警。安装前会创建还原点，但仍建议先在一台备用机器或虚拟机里试。
 
+## 此分支的不同之处
+
+这是 [Lemxy/WinRust](https://github.com/Lemxy/WinRust) 的个人分支（WinRust 本身的功劳全部属于原作者）。`custom` 分支包含原版没有的改动，这些改动没有提交给上游。
+
+- 任务栏、Explorer、设置、搜索（及模组商店）和任务管理器新增 **Türkçe**（土耳其语）（小工具 `debloat`、`rs-du`、`purge` 和安装程序仍只有英文）。
+- **每个显示器一个任务栏，各显示各自的应用：**选项“每个任务栏只显示本显示器的窗口”（齿轮 → 窗口和显示器）；第二个任务栏上右键和中键也可用。
+- **任务栏背后的模糊效果**（齿轮 → 颜色和透明度），主任务栏和第二个任务栏都支持。
+- **开始按钮图标：**八种绘制样式（Windows、渐变、球体、应用图块、圆点、菜单、花朵、菱形），或**使用自己的图片**（png、jpg、bmp、gif、ico）：齿轮 → 任务栏按钮 → 开始按钮图标。
+- **剪贴板历史（Win+V）保存图片**，在文本条目旁显示小预览。
+- **菜单宽度随文字变化**，不再用“…”截断。
+- **修复：**应用按钮在主屏幕上居中；桌面图标均分列宽，文件名不再溢出到第二块屏幕；任务管理器显示真实的 CPU 负载，而不是卡住的 100 %；没有 Explorer 任务栏时任务栏会重新启动它（上游 PR #317），另外应用了 PR #334 和 #137。
+- **安装程序：**`WinRust-custom.exe` 是内含这些构建的常规安装程序；它的更新指向此分支的发布，因此不会装回原版程序。参见 [custom-install](custom-install/README.md)。
+
 ## 安装
 
-1. 从[最新版本](https://github.com/Lemxy/WinRust/releases/latest)下载 `WinRust.exe`（Windows 10/11，x64）。
+1. 从[最新版本](https://github.com/Diwiasln/WinRust/releases/latest)下载 `WinRust-custom.exe`（Windows 10/11，x64）。
 2. 以管理员身份运行它。
 3. 勾选需要的组件，然后按安装按钮。全新安装时 `rust-explorer` 默认不勾选，勾上它才会替换 Windows 资源管理器外壳（也可以在 topbar 那一行的齿轮里打开 **Shell: rust-explorer** 开关）。组件会按正确顺序安装；某个失败或被跳过不会中断其它组件，窗口里会列出哪里出了问题。
 
@@ -49,7 +62,7 @@ Windows 搜索是可选项：在精简过的 Windows 上（例如去掉 Windows 
 
 **手动更新：** 从 releases 页面下载新的 `WinRust.exe`，以管理员身份运行，选要更新或安装的组件。更新时已安装的 `rust-explorer` 默认保持勾选。你的设置和保存下来的 Windows 原值都会保留。
 
-安装程序打开时是英文。右上角是语言下拉框（English、Русский、日本語、Português (Brasil)、简体中文），任务栏的齿轮里也有同一份列表（**任务栏设置 → 语言**），rust-settings 的「个性化」页里同样可以切换（**界面语言**）。选择保存在 `%ProgramData%\WinRust\lang.txt`（`en`、`ru`、`ja`、`pt`、`zh`）：所有正在运行的 WinRust 程序都会在一秒内切换，无需重启（窗口打开时生成的部分文字，比如菜单或列标题，会在下次打开时换成新语言）。
+安装程序打开时是英文。右上角是语言下拉框（English、Русский、日本語、Português (Brasil)、简体中文、Türkçe），任务栏的齿轮里也有同一份列表（**任务栏设置 → 语言**），rust-settings 的「个性化」页里同样可以切换（**界面语言**）。选择保存在 `%ProgramData%\WinRust\lang.txt`（`en`、`ru`、`ja`、`pt`、`zh`）：所有正在运行的 WinRust 程序都会在一秒内切换，无需重启（窗口打开时生成的部分文字，比如菜单或列标题，会在下次打开时换成新语言）。
 
 ## 卸载
 

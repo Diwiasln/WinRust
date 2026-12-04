@@ -5,7 +5,7 @@
 <p align="center"><b>Your Windows, minus the bloat.</b><br>The taskbar, File Explorer, file search and Task Manager rebuilt in Rust: native, tiny and fast.</p>
 
 <p align="center">
-  <a href="https://github.com/Diwiasln/WinRust/releases/latest"><img src="https://img.shields.io/github/v/release/Diwiasln/WinRust?include_prereleases?style=for-the-badge&logo=github&label=release&color=B7410E" alt="Latest release"></a>
+  <a href="https://github.com/Diwiasln/WinRust/releases/latest"><img src="https://img.shields.io/github/v/release/Diwiasln/WinRust?include_prereleases&style=for-the-badge&logo=github&label=release&color=B7410E" alt="Latest release"></a>
   <a href="https://github.com/Diwiasln/WinRust/releases"><img src="https://img.shields.io/github/downloads/Diwiasln/WinRust/total?style=for-the-badge&label=downloads&color=0078D4" alt="Downloads"></a>
   <a href="https://github.com/Diwiasln/WinRust/actions/workflows/build.yml"><img src="https://img.shields.io/github/actions/workflow/status/Diwiasln/WinRust/build.yml?branch=custom&style=for-the-badge&logo=githubactions&logoColor=white&label=build" alt="Build"></a>
   <a href="https://discord.gg/5H4r7kBsxP"><img src="https://img.shields.io/badge/Discord-join-5865F2?style=for-the-badge&logo=discord&logoColor=white" alt="Discord"></a>

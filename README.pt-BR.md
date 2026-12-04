@@ -7,9 +7,9 @@
 [English](README.md) | [Русский](README.ru.md) | [日本語](README.ja.md) | Português (Brasil) | [简体中文](README.zh.md)
 
 <p align="center">
-  <a href="https://github.com/Lemxy/WinRust/releases/latest"><img src="https://img.shields.io/github/v/release/Lemxy/WinRust?style=for-the-badge&logo=github&label=release&color=B7410E" alt="Latest release"></a>
-  <a href="https://github.com/Lemxy/WinRust/releases"><img src="https://img.shields.io/github/downloads/Lemxy/WinRust/total?style=for-the-badge&label=downloads&color=0078D4" alt="Downloads"></a>
-  <a href="https://github.com/Lemxy/WinRust/actions/workflows/build.yml"><img src="https://img.shields.io/github/actions/workflow/status/Lemxy/WinRust/build.yml?branch=main&style=for-the-badge&logo=githubactions&logoColor=white&label=build" alt="Build"></a>
+  <a href="https://github.com/Diwiasln/WinRust/releases/latest"><img src="https://img.shields.io/github/v/release/Diwiasln/WinRust?include_prereleases&style=for-the-badge&logo=github&label=release&color=B7410E" alt="Latest release"></a>
+  <a href="https://github.com/Diwiasln/WinRust/releases"><img src="https://img.shields.io/github/downloads/Diwiasln/WinRust/total?style=for-the-badge&label=downloads&color=0078D4" alt="Downloads"></a>
+  <a href="https://github.com/Diwiasln/WinRust/actions/workflows/build.yml"><img src="https://img.shields.io/github/actions/workflow/status/Diwiasln/WinRust/build.yml?branch=custom&style=for-the-badge&logo=githubactions&logoColor=white&label=build" alt="Build"></a>
   <a href="https://discord.gg/5H4r7kBsxP"><img src="https://img.shields.io/badge/Discord-join-5865F2?style=for-the-badge&logo=discord&logoColor=white" alt="Discord"></a>
 </p>
 <p align="center">
@@ -17,11 +17,11 @@
   <img src="https://img.shields.io/badge/made%20with-Rust-B7410E?style=flat-square&logo=rust&logoColor=white" alt="Rust">
   <img src="https://img.shields.io/badge/no-.NET%20%C2%B7%20Electron-6E5494?style=flat-square" alt="No .NET, no Electron">
   <img src="https://img.shields.io/badge/license-MIT%20%7C%20Apache--2.0-555?style=flat-square" alt="License">
-  <a href="https://github.com/Lemxy/WinRust/stargazers"><img src="https://img.shields.io/github/stars/Lemxy/WinRust?style=flat-square&logo=github&color=E3B341" alt="Stars"></a>
+  <a href="https://github.com/Diwiasln/WinRust/stargazers"><img src="https://img.shields.io/github/stars/Diwiasln/WinRust?style=flat-square&logo=github&color=E3B341" alt="Stars"></a>
 </p>
 
 <p align="center">
-  <a href="https://github.com/Lemxy/WinRust/releases/latest"><b>⬇ Baixar WinRust.exe</b></a> ·
+  <a href="https://github.com/Diwiasln/WinRust/releases/latest"><b>⬇ Baixar WinRust-custom.exe</b></a> ·
   <a href="#instalação">Instalação</a> ·
   <a href="#o-que-é-instalado">O que vem dentro</a> ·
   <a href="#comunidade">Comunidade</a> ·
@@ -33,9 +33,22 @@
 > [!WARNING]
 > **Leia isto primeiro.** O WinRust desativa a Pesquisa do Windows, oculta a barra de tarefas e pode desativar o Explorer como shell. O exe não tem assinatura de código, então o SmartScreen vai avisar. Um ponto de restauração é criado antes da instalação, mas teste primeiro em uma máquina reserva ou em uma VM.
 
+## O que este fork muda
+
+Um fork pessoal de [Lemxy/WinRust](https://github.com/Lemxy/WinRust) (todo o crédito pelo WinRust em si é dele). A branch `custom` traz mudanças que não existem no original; nenhuma foi enviada ao upstream.
+
+- **Türkçe** (turco) na barra, no Explorer, nas Configurações, na Pesquisa (e na loja de mods) e no Gerenciador de Tarefas (as ferramentas pequenas `debloat`, `rs-du`, `purge` e o instalador continuam só em inglês).
+- **Uma barra em cada monitor, cada uma com os seus aplicativos:** opção *Cada barra mostra só as janelas do seu monitor* (engrenagem → Janelas e monitores); clique direito e do meio funcionam também na segunda barra.
+- **Desfoque atrás da barra** (engrenagem → Cores e transparência), na barra principal e na segunda.
+- **Logotipo do botão Iniciar:** oito modelos desenhados (Windows, Degradê, Esfera, Ícone de app, Pontos, Menu, Flor, Losango) ou **a sua própria imagem** (png, jpg, bmp, gif, ico): engrenagem → Botões da barra → Logotipo do Iniciar.
+- **O histórico da área de transferência (Win+V) guarda imagens**, com uma miniatura ao lado dos textos.
+- **Menus do tamanho do texto**, em vez de cortá-lo com «…».
+- **Correções:** os botões de aplicativos ficam centralizados na tela principal; os ícones da área de trabalho dividem as colunas por igual e os nomes dos arquivos não passam para a segunda tela; o Gerenciador de Tarefas mostra a carga real da CPU, não um 100 % travado; a barra volta a iniciar a barra de tarefas do Explorer quando não há nenhuma (upstream PR #317), além dos PRs #334 e #137.
+- **Instalador:** `WinRust-custom.exe` é o instalador normal com essas builds dentro; a atualização dele olha as versões deste fork, então os programas originais não voltam. Veja [custom-install](custom-install/README.md).
+
 ## Instalação
 
-1. Baixe o `WinRust.exe` da [última versão](https://github.com/Lemxy/WinRust/releases/latest) (Windows 10/11, x64).
+1. Baixe o `WinRust-custom.exe` da [última versão](https://github.com/Diwiasln/WinRust/releases/latest) (Windows 10/11, x64).
 2. Execute-o como administrador.
 3. Marque os componentes que quiser e clique no botão de instalar. Em uma instalação nova, o `rust-explorer` vem desmarcado. Marque-o para substituir o shell Explorer do Windows (ou use a engrenagem na linha da topbar: o interruptor **Shell: rust-explorer**). Eles são instalados na ordem certa; um que falhe ou seja ignorado não impede os outros, e a janela lista o que deu errado.
 
@@ -49,7 +62,7 @@ Se o UAC pedir a senha de **outro administrador**, as configurações por usuár
 
 **Atualização manual:** baixe o novo `WinRust.exe` na página de versões, execute-o como administrador e selecione os componentes que quer atualizar ou instalar. Um `rust-explorer` existente continua selecionado por padrão nas atualizações. Suas configurações e os valores originais do Windows salvos permanecem.
 
-O instalador abre em inglês. A lista de idiomas fica no canto dele — English, Русский, 日本語, Português (Brasil), 简体中文 —, na engrenagem da barra (**Configurações da barra → Idioma**) e na página Personalização do rust-settings (**Idioma da interface**). A escolha fica em `%ProgramData%\WinRust\lang.txt` (`en`, `ru`, `ja`, `pt`, `zh`); todos os programas da WinRust em execução trocam em até um segundo, sem reiniciar (uma janela que monta alguns textos ao abrir, como menus ou cabeçalhos de coluna, os mostra no novo idioma na próxima vez que abrir).
+O instalador abre em inglês. A lista de idiomas fica no canto dele — English, Русский, 日本語, Português (Brasil), 简体中文, Türkçe —, na engrenagem da barra (**Configurações da barra → Idioma**) e na página Personalização do rust-settings (**Idioma da interface**). A escolha fica em `%ProgramData%\WinRust\lang.txt` (`en`, `ru`, `ja`, `pt`, `zh`, `tr`); todos os programas da WinRust em execução trocam em até um segundo, sem reiniciar (uma janela que monta alguns textos ao abrir, como menus ou cabeçalhos de coluna, os mostra no novo idioma na próxima vez que abrir).
 
 ## Remoção
 

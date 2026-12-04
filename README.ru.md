@@ -5,9 +5,9 @@
 <p align="center"><b>Windows без лишнего.</b><br>Панель задач, Проводник, поиск файлов и диспетчер задач, переписанные на Rust: нативно, компактно и быстро.</p>
 
 <p align="center">
-  <a href="https://github.com/Lemxy/WinRust/releases/latest"><img src="https://img.shields.io/github/v/release/Lemxy/WinRust?style=for-the-badge&logo=github&label=release&color=B7410E" alt="Latest release"></a>
-  <a href="https://github.com/Lemxy/WinRust/releases"><img src="https://img.shields.io/github/downloads/Lemxy/WinRust/total?style=for-the-badge&label=downloads&color=0078D4" alt="Downloads"></a>
-  <a href="https://github.com/Lemxy/WinRust/actions/workflows/build.yml"><img src="https://img.shields.io/github/actions/workflow/status/Lemxy/WinRust/build.yml?branch=main&style=for-the-badge&logo=githubactions&logoColor=white&label=build" alt="Build"></a>
+  <a href="https://github.com/Diwiasln/WinRust/releases/latest"><img src="https://img.shields.io/github/v/release/Diwiasln/WinRust?include_prereleases&style=for-the-badge&logo=github&label=release&color=B7410E" alt="Latest release"></a>
+  <a href="https://github.com/Diwiasln/WinRust/releases"><img src="https://img.shields.io/github/downloads/Diwiasln/WinRust/total?style=for-the-badge&label=downloads&color=0078D4" alt="Downloads"></a>
+  <a href="https://github.com/Diwiasln/WinRust/actions/workflows/build.yml"><img src="https://img.shields.io/github/actions/workflow/status/Diwiasln/WinRust/build.yml?branch=custom&style=for-the-badge&logo=githubactions&logoColor=white&label=build" alt="Build"></a>
   <a href="https://discord.gg/5H4r7kBsxP"><img src="https://img.shields.io/badge/Discord-join-5865F2?style=for-the-badge&logo=discord&logoColor=white" alt="Discord"></a>
 </p>
 <p align="center">
@@ -15,11 +15,11 @@
   <img src="https://img.shields.io/badge/made%20with-Rust-B7410E?style=flat-square&logo=rust&logoColor=white" alt="Rust">
   <img src="https://img.shields.io/badge/no-.NET%20%C2%B7%20Electron-6E5494?style=flat-square" alt="No .NET, no Electron">
   <img src="https://img.shields.io/badge/license-MIT%20%7C%20Apache--2.0-555?style=flat-square" alt="License">
-  <a href="https://github.com/Lemxy/WinRust/stargazers"><img src="https://img.shields.io/github/stars/Lemxy/WinRust?style=flat-square&logo=github&color=E3B341" alt="Stars"></a>
+  <a href="https://github.com/Diwiasln/WinRust/stargazers"><img src="https://img.shields.io/github/stars/Diwiasln/WinRust?style=flat-square&logo=github&color=E3B341" alt="Stars"></a>
 </p>
 
 <p align="center">
-  <a href="https://github.com/Lemxy/WinRust/releases/latest"><b>⬇ Скачать WinRust.exe</b></a> ·
+  <a href="https://github.com/Diwiasln/WinRust/releases/latest"><b>⬇ Скачать WinRust-custom.exe</b></a> ·
   <a href="#установка">Установка</a> ·
   <a href="#что-ставится">Что внутри</a> ·
   <a href="#сообщество">Сообщество</a> ·
@@ -32,6 +32,19 @@
 
 > [!WARNING]
 > **Сначала прочитайте.** WinRust отключает поиск Windows, прячет панель задач и может отключить Проводник как оболочку. Exe не подписан, поэтому SmartScreen покажет предупреждение. Перед установкой создаётся точка восстановления, но сначала попробуйте на запасной машине или в виртуалке.
+
+## Чем отличается этот форк
+
+Личный форк [Lemxy/WinRust](https://github.com/Lemxy/WinRust) (вся заслуга за сам WinRust принадлежит ему). В ветке `custom` лежат изменения, которых нет в оригинале; в upstream они не отправлялись.
+
+- **Türkçe** (турецкий) в панели, Проводнике, Параметрах, Поиске (и магазине модов) и Диспетчере задач (мелкие утилиты `debloat`, `rs-du`, `purge` и установщик пока только на английском).
+- **Панель на каждом мониторе, и у каждой свои приложения:** параметр «Каждая панель показывает только окна своего монитора» (шестерёнка → Окна и мониторы); правая и средняя кнопки мыши работают и на второй панели.
+- **Размытие за панелью** (шестерёнка → Цвета и прозрачность), на основной и второй панели.
+- **Значок кнопки Пуск:** восемь нарисованных вариантов (Windows, Градиент, Шар, Плитка приложения, Точки, Меню, Цветок, Ромб) или **своя картинка** (png, jpg, bmp, gif, ico): шестерёнка → Кнопки на панели → Значок кнопки Пуск.
+- **История буфера обмена (Win+V) хранит картинки** с маленьким предпросмотром рядом с текстом.
+- **Меню по ширине текста** вместо обрезки с «…».
+- **Исправления:** кнопки приложений на панели по центру основного экрана; значки рабочего стола делят столбцы поровну, и имена файлов не заезжают на второй экран; Диспетчер задач показывает реальную загрузку процессора, а не застрявшие 100 %; панель снова запускает панель задач Проводника, если её нет (upstream PR #317), плюс PR #334 и #137.
+- **Установщик:** `WinRust-custom.exe` — обычный установщик с этими сборками внутри; его обновление смотрит на релизы этого форка, поэтому оригинальные программы не возвращаются. См. [custom-install](custom-install/README.md).
 
 ## Почему WinRust
 
@@ -60,7 +73,7 @@
 
 ## Установка
 
-1. Скачайте `WinRust.exe` из [последнего релиза](https://github.com/Lemxy/WinRust/releases/latest) (Windows 10/11, x64).
+1. Скачайте `WinRust-custom.exe` из [последнего релиза](https://github.com/Diwiasln/WinRust/releases/latest) (Windows 10/11, x64).
 2. Запустите от имени администратора.
 3. Выберите **Экспресс (рекомендуется)** и нажмите **Установить**: поиск, диспетчер задач, панель, параметры, анализ диска и просмотр фото, ничего не удаляется, Проводник остаётся. Или **Выборочная установка (для опытных)**, чтобы отметить компоненты самому, в том числе `rust-explorer` (заменяет оболочку Проводника Windows; ещё переключатель **Заменить Проводник** в шестерёнке строки topbar) и дополнительные. Они ставятся в правильном порядке; упавший или пропущенный компонент не останавливает остальные, а последняя страница показывает результат по каждому.
 
@@ -74,7 +87,7 @@
 
 **Ручное обновление:** скачайте новый `WinRust.exe` со страницы релизов, запустите от имени администратора и нажмите **Обновить** на карточке «Экспресс» (переустановит установленное и добавит недостающее) или используйте выборочную установку. Если `rust-explorer` уже установлен, он остаётся отмеченным. Ваши настройки и сохранённые исходные значения Windows остаются.
 
-Установщик открывается на английском. В его углу — список языков: English, Русский, 日本語, Português (Brasil), 简体中文; тот же список открывается шестерёнкой на панели (**Настройки панели → Язык**), и он же есть на странице «Персонализация» в rust-settings (**Язык интерфейса**). Выбор хранится в `%ProgramData%\WinRust\lang.txt` (`en`, `ru`, `ja`, `pt`, `zh`); все запущенные программы WinRust переключаются в течение секунды, перезапуск не нужен (окно, которое собирает часть текстов при открытии, например меню или заголовки столбцов, покажет их на новом языке при следующем открытии).
+Установщик открывается на английском. В его углу — список языков: English, Русский, 日本語, Português (Brasil), 简体中文, Türkçe; тот же список открывается шестерёнкой на панели (**Настройки панели → Язык**), и он же есть на странице «Персонализация» в rust-settings (**Язык интерфейса**). Выбор хранится в `%ProgramData%\WinRust\lang.txt` (`en`, `ru`, `ja`, `pt`, `zh`, `tr`); все запущенные программы WinRust переключаются в течение секунды, перезапуск не нужен (окно, которое собирает часть текстов при открытии, например меню или заголовки столбцов, покажет их на новом языке при следующем открытии).
 
 ## Удаление
 
