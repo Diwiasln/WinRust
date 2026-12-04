@@ -5,9 +5,9 @@
 <p align="center"><b>Your Windows, minus the bloat.</b><br>The taskbar, File Explorer, file search and Task Manager rebuilt in Rust: native, tiny and fast.</p>
 
 <p align="center">
-  <a href="https://github.com/Lemxy/WinRust/releases/latest"><img src="https://img.shields.io/github/v/release/Lemxy/WinRust?style=for-the-badge&logo=github&label=release&color=B7410E" alt="Latest release"></a>
-  <a href="https://github.com/Lemxy/WinRust/releases"><img src="https://img.shields.io/github/downloads/Lemxy/WinRust/total?style=for-the-badge&label=downloads&color=0078D4" alt="Downloads"></a>
-  <a href="https://github.com/Lemxy/WinRust/actions/workflows/build.yml"><img src="https://img.shields.io/github/actions/workflow/status/Lemxy/WinRust/build.yml?branch=main&style=for-the-badge&logo=githubactions&logoColor=white&label=build" alt="Build"></a>
+  <a href="https://github.com/Diwiasln/WinRust/releases/latest"><img src="https://img.shields.io/github/v/release/Diwiasln/WinRust?include_prereleases?style=for-the-badge&logo=github&label=release&color=B7410E" alt="Latest release"></a>
+  <a href="https://github.com/Diwiasln/WinRust/releases"><img src="https://img.shields.io/github/downloads/Diwiasln/WinRust/total?style=for-the-badge&label=downloads&color=0078D4" alt="Downloads"></a>
+  <a href="https://github.com/Diwiasln/WinRust/actions/workflows/build.yml"><img src="https://img.shields.io/github/actions/workflow/status/Diwiasln/WinRust/build.yml?branch=custom&style=for-the-badge&logo=githubactions&logoColor=white&label=build" alt="Build"></a>
   <a href="https://discord.gg/5H4r7kBsxP"><img src="https://img.shields.io/badge/Discord-join-5865F2?style=for-the-badge&logo=discord&logoColor=white" alt="Discord"></a>
 </p>
 <p align="center">
@@ -15,12 +15,12 @@
   <img src="https://img.shields.io/badge/made%20with-Rust-B7410E?style=flat-square&logo=rust&logoColor=white" alt="Rust">
   <img src="https://img.shields.io/badge/no-.NET%20%C2%B7%20Electron-6E5494?style=flat-square" alt="No .NET, no Electron">
   <img src="https://img.shields.io/badge/license-MIT%20%7C%20Apache--2.0-555?style=flat-square" alt="License">
-  <a href="https://github.com/Lemxy/WinRust/stargazers"><img src="https://img.shields.io/github/stars/Lemxy/WinRust?style=flat-square&logo=github&color=E3B341" alt="Stars"></a>
+  <a href="https://github.com/Diwiasln/WinRust/stargazers"><img src="https://img.shields.io/github/stars/Diwiasln/WinRust?style=flat-square&logo=github&color=E3B341" alt="Stars"></a>
 </p>
 
 <p align="center">
-  <a href="https://github.com/Lemxy/WinRust/releases/latest"><b>⬇ Download WinRust.exe</b></a> ·
-  <a href="#install">Install</a> ·
+  <a href="https://github.com/Diwiasln/WinRust/releases/latest"><b>⬇ Download WinRust-custom.exe</b></a> ·
+  <a href="#whats-different-in-this-fork">This fork</a> · <a href="#install">Install</a> ·
   <a href="#what-gets-installed">What's inside</a> ·
   <a href="#community">Community</a> ·
   <a href="https://discord.gg/5H4r7kBsxP">Discord</a>
@@ -33,6 +33,21 @@
 > [!WARNING]
 > **Read this first.** WinRust turns off Windows Search, hides the taskbar and can turn off Explorer as the shell. The exe is not code-signed, so SmartScreen will warn you. A restore point is created before install, but try it on a spare machine or a VM first.
 
+## What's different in this fork
+
+A personal fork of [Lemxy/WinRust](https://github.com/Lemxy/WinRust) (all credit for WinRust itself goes there). The `custom` branch
+carries changes that are not in the original; none of them were sent upstream.
+
+- **Türkçe** in the bar, Explorer, Settings, Search (and the mod store) and Task Manager (the small tools `debloat`, `rs-du`, `purge` and the installer are still English).
+- **A bar on every monitor, each with its own apps:** option *Each bar shows only the windows of its monitor* (gear → Windows and monitors); right click and middle click work on the second bar too.
+- **Blur behind the bar** (gear → Colors and transparency), on the main and the second bar.
+- **Start button logo:** eight drawn models (Windows, Gradient, Orb, App tile, Dots, Menu, Flower, Diamond) or **your own image** (png, jpg, bmp, gif, ico), gear → Buttons on the bar → Start logo.
+- **Clipboard history (Win+V) keeps pictures** with a small preview, next to the text entries.
+- **Menus are as wide as their text** instead of cutting it with "…".
+- **Fixes:** the bar's app buttons are centered on the main screen; desktop icons divide the columns evenly and file names no longer run onto the second screen; Task Manager shows the real CPU load instead of a stuck 100 %; the bar starts Explorer's taskbar again when none is present (upstream PR #317), plus PRs #334 and #137.
+- **Installer:** `WinRust-custom.exe` is the normal installer with these builds inside; its updater follows this fork's releases, so the original programs are not put back. See [custom-install](custom-install/README.md).
+
+
 ## Why WinRust
 
 <table>
@@ -43,7 +58,7 @@
 </tr>
 <tr>
 <td width="33%" valign="top">↩️ <b>Reversible</b><br>Every value is saved before it is changed and put back on uninstall. One button removes everything.</td>
-<td width="33%" valign="top">🎨 <b>Yours</b><br>Eight styles (Ruby, Terminal, Floating dock, Windows 98 and more), any colour, the bar on any edge, English, Русский, 日本語 or Português.</td>
+<td width="33%" valign="top">🎨 <b>Yours</b><br>Eight styles (Ruby, Terminal, Floating dock, Windows 98 and more), any colour, the bar on any edge, English, Русский, 日本語, Português or Türkçe.</td>
 <td width="33%" valign="top">💬 <b>Together</b><br>Help, ideas and setups in English and Russian on <a href="https://discord.gg/5H4r7kBsxP">Discord</a>.</td>
 </tr>
 </table>
@@ -60,7 +75,7 @@
 
 ## Install
 
-1. Download `WinRust.exe` from the [latest release](https://github.com/Lemxy/WinRust/releases/latest) (Windows 10/11, x64).
+1. Download `WinRust-custom.exe` from the [latest release](https://github.com/Diwiasln/WinRust/releases/latest) (Windows 10/11, x64). It is this fork's installer; the original is at [Lemxy/WinRust](https://github.com/Lemxy/WinRust/releases/latest).
 2. Run it as administrator.
 3. Pick **Express (recommended)** and press **Install**: search, Task Manager, the bar, Settings, disk analysis and the photo viewer, nothing removed and Explorer left in place. Or pick **Custom (advanced)** to tick the components yourself, including `rust-explorer` (replaces the Windows Explorer shell; also the **Replace Explorer** switch behind the gear on the topbar row) and the extras. They are installed in the right order; one that fails or is skipped does not stop the others, and the last page lists each component with its result.
 
@@ -74,7 +89,7 @@ If UAC asks for **another administrator's** password, the per-user settings (sta
 
 **Manual update:** download the new `WinRust.exe` from the releases page, run it as administrator and press **Update** on the Express card (it reinstalls what is installed and adds what is missing), or use Custom. An existing `rust-explorer` stays ticked. Your settings and the saved original Windows values stay.
 
-The installer is in English. Its corner holds a language drop-down — English, Русский, 日本語, Português (Brasil), 简体中文; the same list sits behind the gear on the bar (**Bar settings → Language**), and rust-settings has it on its Personalization page (**Interface language**). The choice is stored in `%ProgramData%\WinRust\lang.txt` (`en`, `ru`, `ja`, `pt`, `zh`); every running WinRust program switches within a second, no restart needed (a window that builds some texts when it opens, such as menus or column headers, shows those in the new language the next time it opens).
+The installer is in English. Its corner holds a language drop-down — English, Русский, 日本語, Português (Brasil), 简体中文, Türkçe; the same list sits behind the gear on the bar (**Bar settings → Language**), and rust-settings has it on its Personalization page (**Interface language**). The choice is stored in `%ProgramData%\WinRust\lang.txt` (`en`, `ru`, `ja`, `pt`, `zh`, `tr`); every running WinRust program switches within a second, no restart needed (a window that builds some texts when it opens, such as menus or column headers, shows those in the new language the next time it opens).
 
 ## Remove
 
