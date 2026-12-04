@@ -266,6 +266,10 @@ impl Data {
         let now = sys::cpu_times();
         if let (Some(a), Some(b)) = (self.cpu_times, now) {
             (self.dpc_pct, self.intr_pct) = sys::dpc_share(a, b);
+            // sysinfo's total is 100 - PDH "% Idle Time", which reads 0 on some machines (always 100 %): use the kernel's own idle time
+            if let Some(p) = sys::busy_share(a, b) {
+                self.cpu_total = p;
+            }
         }
         self.cpu_times = now;
         self.hung = sys::hung_windows();

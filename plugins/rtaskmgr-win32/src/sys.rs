@@ -395,8 +395,8 @@ pub fn process_user(pid: u32) -> Option<String> {
 
 // ---------- диагностика ----------
 
-/// Сумма по всем ядрам: (время ЦП всего, DPC, прерывания), в 100-нс единицах.
-pub type CpuTimes = (i64, i64, i64);
+/// Сумма по всем ядрам: (время ЦП всего, DPC, прерывания, простой), в 100-нс единицах.
+pub type CpuTimes = (i64, i64, i64, i64);
 
 pub fn cpu_times() -> Option<CpuTimes> {
     #[link(name = "ntdll")]
@@ -420,7 +420,7 @@ pub fn cpu_times() -> Option<CpuTimes> {
         return None;
     }
     let n = ret as usize / size_of::<Spi>();
-    Some(buf[..n].iter().fold((0, 0, 0), |a, c| (a.0 + c.kernel + c.user, a.1 + c.dpc, a.2 + c.interrupt)))
+    Some(buf[..n].iter().fold((0, 0, 0, 0), |a, c| (a.0 + c.kernel + c.user, a.1 + c.dpc, a.2 + c.interrupt, a.3 + c.idle)))
 }
 
 /// (DPC %, прерывания %) между двумя замерами.
@@ -430,6 +430,13 @@ pub fn dpc_share(a: CpuTimes, b: CpuTimes) -> (f32, f32) {
         return (0.0, 0.0);
     }
     (((b.1 - a.1) as f64 / total * 100.0) as f32, ((b.2 - a.2) as f64 / total * 100.0) as f32)
+}
+
+/// Загрузка ЦП (%) между двумя замерами: доля неидлового времени. Не зависит от счётчика PDH «% Idle Time», который на
+/// некоторых системах читается как 0 и даёт 100 % при пустом ЦП.
+pub fn busy_share(a: CpuTimes, b: CpuTimes) -> Option<f32> {
+    let total = (b.0 - a.0) as f64;
+    (total > 0.0).then(|| (100.0 * (1.0 - (b.3 - a.3) as f64 / total)).clamp(0.0, 100.0) as f32)
 }
 
 /// Видимые окна верхнего уровня, которые Windows считает зависшими (не обрабатывают сообщения 5 с).
@@ -513,8 +520,11 @@ mod diag_tests {
 
     #[test]
     fn dpc_share_and_times() {
-        assert_eq!(dpc_share((0, 0, 0), (1000, 20, 10)), (2.0, 1.0));
-        assert_eq!(dpc_share((5, 0, 0), (5, 1, 1)), (0.0, 0.0));
+        assert_eq!(dpc_share((0, 0, 0, 0), (1000, 20, 10, 0)), (2.0, 1.0));
+        assert_eq!(dpc_share((5, 0, 0, 0), (5, 1, 1, 0)), (0.0, 0.0));
+        assert_eq!(busy_share((0, 0, 0, 0), (1000, 0, 0, 750)), Some(25.0));
+        assert_eq!(busy_share((0, 0, 0, 0), (1000, 0, 0, 0)), Some(100.0));
+        assert_eq!(busy_share((5, 0, 0, 5), (5, 0, 0, 5)), None);
         let t = cpu_times().expect("NtQuerySystemInformation(8)");
         assert!(t.0 > 0 && t.1 >= 0 && t.2 >= 0);
         let _ = hung_windows();
