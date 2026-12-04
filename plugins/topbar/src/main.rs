@@ -411,22 +411,10 @@ thread_local! {
     static TRAY_KEEP: Cell<(u32, u64)> = const { Cell::new((0, 0)) }; // (process, time) of the tray icon last clicked in the flyout
 }
 
-/// True while the flyout should stay although it lost the focus: just after a click on an icon, or while that icon's app (or
-/// a popup menu) holds the foreground.
-unsafe fn tray_keep_open() -> bool {
-    let (pid, at) = TRAY_KEEP.get();
-    if pid == 0 {
-        return false;
-    }
-    if now_ms().saturating_sub(at) < 1500 {
-        return true;
-    }
-    let fg = GetForegroundWindow();
-    let mut fpid = 0u32;
-    GetWindowThreadProcessId(fg, &mut fpid);
-    let mut cls = [0u16; 32];
-    let n = GetClassNameW(fg, cls.as_mut_ptr(), 32).max(0) as usize;
-    fpid == pid || String::from_utf16_lossy(&cls[..n]) == "#32768"
+/// True while the flyout should stay although it lost the focus: after a click on one of its icons. The app's own window or
+/// menu (often drawn by the app itself, so no way to recognise it) takes the focus then; a mouse click outside closes it.
+fn tray_keep_open() -> bool {
+    TRAY_KEEP.get().0 != 0
 }
 
 unsafe extern "system" fn fly_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
@@ -512,7 +500,7 @@ unsafe extern "system" fn fly_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM)
                     let mut pid = 0u32;
                     GetWindowThreadProcessId(t.0, &mut pid);
                     TRAY_KEEP.set((pid, now_ms()));
-                    SetTimer(hwnd, 2, 200, None);
+                    SetTimer(hwnd, 2, 40, None);
                     if tray_click(t, msg == WM_LBUTTONDOWN) {
                         TRAY_KEEP.set((0, 0));
                         ShowWindow(hwnd, SW_HIDE);
@@ -524,7 +512,7 @@ unsafe extern "system" fn fly_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM)
         }
         WM_ACTIVATE if wp & 0xffff == 0 => {
             if tray_keep_open() {
-                return 0; // the app we clicked took the focus (its window or menu): the flyout stays, the timer below closes it later
+                return 0; // the app we clicked took the focus (its window or menu): the flyout stays, the timer below closes it on a click outside
             }
             ShowWindow(hwnd, SW_HIDE);
             InvalidateRect(BAR.load(Relaxed) as HWND, null(), 0); // the bar's chevron turns with it
@@ -533,11 +521,20 @@ unsafe extern "system" fn fly_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM)
         WM_TIMER if wp == 2 => {
             if IsWindowVisible(hwnd) == 0 {
                 KillTimer(hwnd, 2);
-            } else if GetForegroundWindow() != hwnd && !tray_keep_open() {
-                KillTimer(hwnd, 2);
-                TRAY_KEEP.set((0, 0));
-                ShowWindow(hwnd, SW_HIDE);
-                InvalidateRect(BAR.load(Relaxed) as HWND, null(), 0);
+            } else {
+                // a button pressed outside the flyout (the app's menu counts as outside) closes it; the press that opened
+                // the menu is still within the first 400 ms
+                let down = GetAsyncKeyState(VK_LBUTTON as i32) < 0 || GetAsyncKeyState(VK_RBUTTON as i32) < 0;
+                let (mut pt, mut r) = (zeroed::<POINT>(), zeroed::<RECT>());
+                GetCursorPos(&mut pt);
+                GetWindowRect(hwnd, &mut r);
+                let inside = pt.x >= r.left && pt.x < r.right && pt.y >= r.top && pt.y < r.bottom;
+                if down && !inside && now_ms().saturating_sub(TRAY_KEEP.get().1) > 400 {
+                    KillTimer(hwnd, 2);
+                    TRAY_KEEP.set((0, 0));
+                    ShowWindow(hwnd, SW_HIDE);
+                    InvalidateRect(BAR.load(Relaxed) as HWND, null(), 0);
+                }
             }
             0
         }
