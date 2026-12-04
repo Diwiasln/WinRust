@@ -407,6 +407,28 @@ unsafe fn tf_progress(n: i32) -> f32 {
     ease(((age - 25.0 * n as f32) / 200.0).clamp(0.0, 1.0))
 }
 
+thread_local! {
+    static TRAY_KEEP: Cell<(u32, u64)> = const { Cell::new((0, 0)) }; // (process, time) of the tray icon last clicked in the flyout
+}
+
+/// True while the flyout should stay although it lost the focus: just after a click on an icon, or while that icon's app (or
+/// a popup menu) holds the foreground.
+unsafe fn tray_keep_open() -> bool {
+    let (pid, at) = TRAY_KEEP.get();
+    if pid == 0 {
+        return false;
+    }
+    if now_ms().saturating_sub(at) < 1500 {
+        return true;
+    }
+    let fg = GetForegroundWindow();
+    let mut fpid = 0u32;
+    GetWindowThreadProcessId(fg, &mut fpid);
+    let mut cls = [0u16; 32];
+    let n = GetClassNameW(fg, cls.as_mut_ptr(), 32).max(0) as usize;
+    fpid == pid || String::from_utf16_lossy(&cls[..n]) == "#32768"
+}
+
 unsafe extern "system" fn fly_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
     let cell_at = |lp: LPARAM| -> i32 {
         let (x, y) = ((lp & 0xffff) as i16 as i32 - sc(8), ((lp >> 16) & 0xffff) as i16 as i32 - sc(8));
@@ -485,16 +507,38 @@ unsafe extern "system" fn fly_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM)
                     toggle_shown(&key);
                     InvalidateRect(hwnd, null(), 0);
                 } else {
-                    ShowWindow(hwnd, SW_HIDE);
-                    InvalidateRect(BAR.load(Relaxed) as HWND, null(), 0); // the bar's chevron turns with it
-                    tray_click(t, msg == WM_LBUTTONDOWN);
+                    // the flyout stays open for a click (a double click opens the app, a right click shows its menu): it
+                    // closes when the user clicks elsewhere, or after the double click
+                    let mut pid = 0u32;
+                    GetWindowThreadProcessId(t.0, &mut pid);
+                    TRAY_KEEP.set((pid, now_ms()));
+                    SetTimer(hwnd, 2, 200, None);
+                    if tray_click(t, msg == WM_LBUTTONDOWN) {
+                        TRAY_KEEP.set((0, 0));
+                        ShowWindow(hwnd, SW_HIDE);
+                        InvalidateRect(BAR.load(Relaxed) as HWND, null(), 0);
+                    }
                 }
             }
             0
         }
         WM_ACTIVATE if wp & 0xffff == 0 => {
+            if tray_keep_open() {
+                return 0; // the app we clicked took the focus (its window or menu): the flyout stays, the timer below closes it later
+            }
             ShowWindow(hwnd, SW_HIDE);
             InvalidateRect(BAR.load(Relaxed) as HWND, null(), 0); // the bar's chevron turns with it
+            0
+        }
+        WM_TIMER if wp == 2 => {
+            if IsWindowVisible(hwnd) == 0 {
+                KillTimer(hwnd, 2);
+            } else if GetForegroundWindow() != hwnd && !tray_keep_open() {
+                KillTimer(hwnd, 2);
+                TRAY_KEEP.set((0, 0));
+                ShowWindow(hwnd, SW_HIDE);
+                InvalidateRect(BAR.load(Relaxed) as HWND, null(), 0);
+            }
             0
         }
         WM_TIMER => {
@@ -3662,7 +3706,7 @@ unsafe fn click(h: i32, left: bool, mid: bool) {
                 }
             } else {
                 let ti = bar_idx().get(slot - 1).and_then(|&i| TAPPS.with_borrow(|t| t.get(i).map(|x| (x.hwnd, x.uid, x.cb, x.ver))));
-                ti.into_iter().for_each(|ti| tray_click(ti, left));
+                ti.into_iter().for_each(|ti| _ = tray_click(ti, left));
             }
         }
         0 if left => fly::toggle_click(fly::Kind::Start),

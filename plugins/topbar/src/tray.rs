@@ -170,10 +170,11 @@ thread_local! {
 }
 
 /// Posts the same messages explorer would for a click on the icon; the app shows its own window or menu.
-pub(crate) unsafe fn tray_click(t: (HWND, u32, u32, u32), left: bool) {
+/// Returns true when the click completed a double click (the app opens its window then).
+pub(crate) unsafe fn tray_click(t: (HWND, u32, u32, u32), left: bool) -> bool {
     let (hwnd, uid, cb, ver) = t;
     if cb == 0 {
-        return;
+        return false;
     }
     let mut pid = 0u32;
     GetWindowThreadProcessId(hwnd, &mut pid);
@@ -206,6 +207,7 @@ pub(crate) unsafe fn tray_click(t: (HWND, u32, u32, u32), left: bool) {
             if v4 { post(WM_CONTEXTMENU); }
         }
     }
+    double
 }
 
 /// Indices into TAPPS of the icons kept on the bar; the rest live in the chevron flyout.
