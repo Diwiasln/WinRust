@@ -9,6 +9,18 @@ fn stuck_win(seen: u8, system: u8) -> u8 {
     system & !seen
 }
 
+/// Called a few times a second on the hook's thread: a Win key Windows still holds although its release went by is let go
+/// before the next key turns into a shortcut.
+pub(crate) unsafe fn free_stuck_win() {
+    let sys = (GetAsyncKeyState(VK_LWIN as i32) < 0) as u8 | ((GetAsyncKeyState(VK_RWIN as i32) < 0) as u8) << 1;
+    let stuck = stuck_win(WIN_DOWN.load(Relaxed), sys);
+    for (bit, vk) in [(1, VK_LWIN), (2, VK_RWIN)] {
+        if stuck & bit != 0 {
+            win_release(vk);
+        }
+    }
+}
+
 /// The Windows "Run" box. `rundll32 shell32.dll,#61` cannot do it: ordinal 61 is RunFileDlg(hwnd, icon, dir, title,
 /// prompt, flags) and rundll32 passes other arguments. Its own thread: the box runs a modal loop until closed.
 pub(crate) fn run_dialog() {
@@ -64,9 +76,22 @@ pub(crate) unsafe extern "system" fn kb_hook(n: i32, w: WPARAM, l: LPARAM) -> LR
             // a lost release leaves Win held: typing G then opened the Game Bar (#308)
             let sys = (GetAsyncKeyState(VK_LWIN as i32) < 0) as u8 | ((GetAsyncKeyState(VK_RWIN as i32) < 0) as u8) << 1;
             let stuck = stuck_win(WIN_DOWN.load(Relaxed), sys);
+            let mut freed = false;
             for (bit, vk) in [(1, VK_LWIN), (2, VK_RWIN)] {
                 if stuck & bit != 0 {
-                    win_release(vk);
+                    freed |= win_release(vk);
+                }
+            }
+            if freed {
+                // this key would still act as Win+key (D showed the desktop, E opened a folder): it is taken, and typed
+                // again behind the release that was just queued
+                let mut i: INPUT = std::mem::zeroed();
+                i.r#type = INPUT_KEYBOARD;
+                i.Anonymous.ki.wVk = k.vkCode as u16;
+                i.Anonymous.ki.wScan = k.scanCode as u16;
+                i.Anonymous.ki.dwFlags = if k.flags & LLKHF_EXTENDED != 0 { KEYEVENTF_EXTENDEDKEY } else { 0 };
+                if SendInput(1, &i, size_of::<INPUT>() as i32) == 1 {
+                    return 1;
                 }
             }
         }

@@ -4163,9 +4163,12 @@ fn main() {
             // Alt+Tab dead with no explorer to fall back on: set it again now and then. Callbacks run only inside
             // GetMessageW on this thread, so swapping here never delivers a key twice.
             SetTimer(null_mut(), 0, 30_000, None);
+            let fix = SetTimer(null_mut(), 0, 200, None); // a Win key left down by a lost release: let go soon, not at the next key
             let mut m: MSG = zeroed();
             while GetMessageW(&mut m, null_mut(), 0, 0) > 0 {
-                if m.message == WM_TIMER {
+                if m.message == WM_TIMER && m.wParam == fix {
+                    run::free_stuck_win();
+                } else if m.message == WM_TIMER {
                     let new = SetWindowsHookExW(WH_KEYBOARD_LL, Some(kb_hook), GetModuleHandleW(null()), 0);
                     if !new.is_null() {
                         if !hook.is_null() {
