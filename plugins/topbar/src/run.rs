@@ -9,6 +9,23 @@ fn stuck_win(seen: u8, system: u8) -> u8 {
     system & !seen
 }
 
+/// Every Win key event the hook sees (no other key), to find where a Win key that nobody pressed comes from: time, down or
+/// up, which one, whether a program sent it (and its extra info) or the keyboard did. %APPDATA%\WinRust\winkey.log, kept short.
+unsafe fn win_log(k: &KBDLLHOOKSTRUCT, down: bool) {
+    use std::io::Write;
+    let f = appdata_file("winkey.log");
+    if std::fs::metadata(&f).is_ok_and(|m| m.len() > 200_000) {
+        let _ = std::fs::remove_file(&f);
+    }
+    let mut cls = [0u16; 64];
+    let n = GetClassNameW(GetForegroundWindow(), cls.as_mut_ptr(), 64).max(0) as usize;
+    let mut st: windows_sys::Win32::Foundation::SYSTEMTIME = std::mem::zeroed();
+    windows_sys::Win32::System::SystemInformation::GetLocalTime(&mut st);
+    if let Ok(mut o) = std::fs::OpenOptions::new().create(true).append(true).open(f) {
+        let _ = writeln!(o, "{:02}:{:02}:{:02}.{:03} {} vk={:02X} scan={:02X} {} extra={:X} fg={}", st.wHour, st.wMinute, st.wSecond, st.wMilliseconds, if down { "down" } else { "up  " }, k.vkCode, k.scanCode, if k.flags & LLKHF_INJECTED != 0 { "INJECTED" } else { "keyboard" }, k.dwExtraInfo, String::from_utf16_lossy(&cls[..n]));
+    }
+}
+
 /// Called a few times a second on the hook's thread: a Win key Windows still holds although its release went by is let go
 /// before the next key turns into a shortcut.
 pub(crate) unsafe fn free_stuck_win() {
@@ -71,6 +88,7 @@ pub(crate) unsafe extern "system" fn kb_hook(n: i32, w: WPARAM, l: LPARAM) -> LR
         }
         let win_bit = match k.vkCode as u16 { VK_LWIN => 1, VK_RWIN => 2, _ => 0 };
         if win_bit != 0 {
+            win_log(k, down0);
             if down0 { WIN_DOWN.fetch_or(win_bit, Relaxed) } else { WIN_DOWN.fetch_and(!win_bit, Relaxed) };
         } else if down0 && k.flags & LLKHF_INJECTED == 0 {
             // a lost release leaves Win held: typing G then opened the Game Bar (#308)
